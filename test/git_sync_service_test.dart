@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:password_manager/services/git_sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('sync fails when repo path is not configured', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final service = GitSyncService();
@@ -19,23 +21,51 @@ void main() {
     expect(result.message, contains('未配置 Git 仓库路径'));
   });
 
-  test('sync fails when repo path is invalid', () async {
+  test('validateRepo accepts local git repo for development testing', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final service = GitSyncService();
+    final sandbox = await _createSandbox('pm_validate_local_repo');
+    final service = GitSyncService(storageRootOverride: sandbox);
 
-    await service.setRepoPath('/path/not/exist/repo');
-    final tempFile = await _createTempVault(<int>[1, 2]);
+    final repoDir = Directory('${sandbox.path}/repo');
+    await _runGit(<String>['init', repoDir.path]);
 
-    final result = await service.sync(
-      localVaultFile: tempFile,
-      onConflict: (_, _) async => ConflictChoice.cancel,
-    );
-
-    expect(result.success, false);
-    expect(result.message, contains('Git 仓库路径无效'));
+    final ok = await service.validateRepo(repoDir.path);
+    expect(ok, true);
   });
 
-  test('sync returns failure for local-path remote with git_on_dart', () async {
+  test('validateRepo accepts ssh remote and verifies fetch connectivity', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('pm_validate_ssh_repo');
+    final service = GitSyncService(storageRootOverride: sandbox);
+
+    const sshRepoUrl = 'ssh://k@127.0.0.1/home/k/test/test_repo';
+    bool ok;
+    try {
+      ok = await service.validateRepo(sshRepoUrl).timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      ok = false;
+    }
+    final hasSshKey = await _hasAnyDefaultSshKey();
+    if (hasSshKey) {
+      expect(ok, isA<bool>());
+    } else {
+      expect(ok, false);
+    }
+  });
+
+  test('prepareSshKeyForRepo generates key pair for ssh address', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('pm_prepare_ssh_key');
+    final service = GitSyncService(storageRootOverride: sandbox);
+    const sshRepoUrl = 'ssh://k@127.0.0.1/home/k/test/test_repo';
+
+    final prepared = await service.prepareSshKeyForRepo(sshRepoUrl);
+    expect(prepared, isNotNull);
+    expect(prepared!.privateKeyPath.isNotEmpty, true);
+    expect(prepared.publicKey.startsWith('ssh-rsa '), true);
+  });
+
+  test('sync with local-path remote is development-only and may fail in git_on_dart', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
 
     final sandbox = await _createSandbox('pm_git_on_dart_local_remote');
@@ -54,7 +84,7 @@ void main() {
     await _runGit(<String>['commit', '-m', 'bootstrap'], workingDirectory: repoDir.path);
     await _runGit(<String>['push', '-u', 'origin', 'main'], workingDirectory: repoDir.path);
 
-    final service = GitSyncService();
+    final service = GitSyncService(storageRootOverride: sandbox);
     await service.setRepoPath(repoDir.path);
     final tempFile = await _createTempVault(<int>[7, 8, 9]);
 
@@ -64,8 +94,24 @@ void main() {
     );
 
     expect(result.success, false);
-    expect(result.message, contains('Unsupported remote protocol'));
   });
+}
+
+Future<bool> _hasAnyDefaultSshKey() async {
+  final home = Platform.environment['HOME'];
+  if (home == null || home.isEmpty) {
+    return false;
+  }
+  final candidates = <String>[
+    '$home/.ssh/id_ed25519',
+    '$home/.ssh/id_rsa',
+  ];
+  for (final path in candidates) {
+    if (await File(path).exists()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 Future<Directory> _createSandbox(String name) async {

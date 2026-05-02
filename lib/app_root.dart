@@ -57,6 +57,20 @@ class _AppRootState extends State<AppRoot> {
     });
   }
 
+  Future<SshPrepareResult?> _prepareSshKey(String repoPath) async {
+    if (!_gitSyncService.isSshRepoAddress(repoPath)) {
+      return null;
+    }
+    final result = await _gitSyncService.prepareSshKeyForRepo(repoPath);
+    if (result == null) {
+      return null;
+    }
+    return SshPrepareResult(
+      publicKey: result.publicKey,
+      generatedNow: result.generatedNow,
+    );
+  }
+
   Future<void> _unlock(String masterPassword) async {
     final data = await _vaultService.unlock(masterPassword);
     setState(() {
@@ -180,7 +194,7 @@ class _AppRootState extends State<AppRoot> {
     }
 
     if (_needsSetup) {
-      return SetupPage(onSubmit: _setup);
+      return SetupPage(onSubmit: _setup, onPrepareSshKey: _prepareSshKey);
     }
 
     if (_vaultService.masterPassword == null) {

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class SetupPage extends StatefulWidget {
-  const SetupPage({super.key, required this.onSubmit});
+  const SetupPage({super.key, required this.onSubmit, required this.onPrepareSshKey});
 
   final Future<void> Function(String masterPassword, String repoPath) onSubmit;
+  final Future<SshPrepareResult?> Function(String repoPath) onPrepareSshKey;
 
   @override
   State<SetupPage> createState() => _SetupPageState();
@@ -37,7 +39,41 @@ class _SetupPageState extends State<SetupPage> {
                         _submitting = true;
                       });
                       try {
-                        await widget.onSubmit(_passwordController.text, _repoPathController.text.trim());
+                        final repoPath = _repoPathController.text.trim();
+                        final sshPrepare = await widget.onPrepareSshKey(repoPath);
+                        if (sshPrepare != null) {
+                          if (!context.mounted) {
+                            return;
+                          }
+                          final continueSetup = await showDialog<bool>(
+                            context: context,
+                            builder: (context) {
+                              return AlertDialog(
+                                title: const Text('请先配置 SSH 公钥'),
+                                content: SingleChildScrollView(
+                                  child: SelectableText(
+                                    '请将以下公钥添加到对应 Git 服务器后再继续：\n\n${sshPrepare.publicKey}',
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () {
+                                      Clipboard.setData(ClipboardData(text: sshPrepare.publicKey));
+                                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('公钥已复制')));
+                                    },
+                                    child: const Text('复制公钥'),
+                                  ),
+                                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                                  TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('已配置，继续')),
+                                ],
+                              );
+                            },
+                          );
+                          if (continueSetup != true) {
+                            return;
+                          }
+                        }
+                        await widget.onSubmit(_passwordController.text, repoPath);
                       } finally {
                         if (mounted) {
                           setState(() {
@@ -53,4 +89,11 @@ class _SetupPageState extends State<SetupPage> {
       ),
     );
   }
+}
+
+class SshPrepareResult {
+  const SshPrepareResult({required this.publicKey, required this.generatedNow});
+
+  final String publicKey;
+  final bool generatedNow;
 }

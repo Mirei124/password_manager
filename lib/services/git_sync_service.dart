@@ -1,6 +1,12 @@
 import 'dart:io';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:git_on_dart/git_on_dart.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ConflictChoice { keepLocal, useRemote, cancel }
@@ -15,9 +21,24 @@ class SyncResult {
   static SyncResult fail(String message) => SyncResult(false, message);
 }
 
+class SshKeySetupResult {
+  const SshKeySetupResult({
+    required this.privateKeyPath,
+    required this.publicKey,
+    required this.generatedNow,
+  });
+
+  final String privateKeyPath;
+  final String publicKey;
+  final bool generatedNow;
+}
+
 class GitSyncService {
+  GitSyncService({Directory? storageRootOverride}) : _storageRootOverride = storageRootOverride;
+
   static const String _repoPathKey = 'repo_path';
   static const String _vaultRelativePath = 'data/vault.enc';
+  final Directory? _storageRootOverride;
 
   Future<String?> getRepoPath() async {
     final prefs = await SharedPreferences.getInstance();
@@ -30,11 +51,66 @@ class GitSyncService {
   }
 
   Future<bool> validateRepo(String path) async {
-    final dir = Directory(path);
+    final value = path.trim();
+    if (value.isEmpty) {
+      return false;
+    }
+    if (_isRemoteRepoAddress(value)) {
+      return _validateRemoteRepoConnection(value);
+    }
+    final dir = Directory(value);
     if (!await dir.exists()) {
       return false;
     }
-    return Directory('$path/.git').exists();
+    return Directory('$value/.git').exists();
+  }
+
+  bool isSshRepoAddress(String value) {
+    return _isSshAddress(value.trim());
+  }
+
+  Future<SshKeySetupResult?> prepareSshKeyForRepo(String repoAddress) async {
+    if (!_isSshAddress(repoAddress)) {
+      return null;
+    }
+    final keyDir = await _sshKeyDirForRemote(repoAddress);
+    await keyDir.create(recursive: true);
+    final privateKeyFile = File('${keyDir.path}/id_rsa');
+    final publicKeyFile = File('${keyDir.path}/id_rsa.pub');
+
+    if (await privateKeyFile.exists() && await publicKeyFile.exists()) {
+      return SshKeySetupResult(
+        privateKeyPath: privateKeyFile.path,
+        publicKey: await publicKeyFile.readAsString(),
+        generatedNow: false,
+      );
+    }
+
+    final pair = _generateRsaKeyPair();
+    final publicKey = pair.publicKey as RSAPublicKey;
+    final privateKey = pair.privateKey as RSAPrivateKey;
+    final iqmp = privateKey.q!.modInverse(privateKey.p!);
+    final sshPair = OpenSSHRsaKeyPair(
+      publicKey.modulus!,
+      publicKey.exponent!,
+      privateKey.privateExponent!,
+      iqmp,
+      privateKey.p!,
+      privateKey.q!,
+      'password-manager',
+    );
+
+    final privatePem = sshPair.toPem();
+    final authorizedKey = 'ssh-rsa ${base64Encode(sshPair.toPublicKey().encode())} password-manager';
+
+    await privateKeyFile.writeAsString(privatePem, flush: true);
+    await publicKeyFile.writeAsString(authorizedKey, flush: true);
+
+    return SshKeySetupResult(
+      privateKeyPath: privateKeyFile.path,
+      publicKey: authorizedKey,
+      generatedNow: true,
+    );
   }
 
   Future<SyncResult> sync({
@@ -45,15 +121,16 @@ class GitSyncService {
     if (repoPath == null || repoPath.isEmpty) {
       return SyncResult.fail('未配置 Git 仓库路径');
     }
-    if (!await validateRepo(repoPath)) {
+    final localRepoPath = _isRemoteRepoAddress(repoPath) ? await _ensureLocalRepoForRemote(repoPath) : repoPath;
+    if (!await validateRepo(localRepoPath)) {
       return SyncResult.fail('Git 仓库路径无效');
     }
 
-    final repoVault = File('$repoPath/$_vaultRelativePath');
+    final repoVault = File('$localRepoPath/$_vaultRelativePath');
     await repoVault.parent.create(recursive: true);
 
     try {
-      final repo = await GitRepository.open(repoPath);
+      final repo = await GitRepository.open(localRepoPath);
       final pullOp = PullOperation(repo);
       final pullResult = await pullOp.pull('origin');
       if (!pullResult.success) {
@@ -84,5 +161,109 @@ class GitSyncService {
     }
 
     return SyncResult.successResult;
+  }
+
+  bool _isRemoteRepoAddress(String value) {
+    return value.startsWith('http://') ||
+        value.startsWith('https://') ||
+        value.startsWith('ssh://') ||
+        RegExp(r'^[^@\s]+@[^:\s]+:.+').hasMatch(value);
+  }
+
+  Future<bool> _validateRemoteRepoConnection(String url) async {
+    final tempDir = await Directory.systemTemp.createTemp('pm_repo_validate_');
+    try {
+      final credentials = await _buildCredentialsForUrl(url);
+      final clone = await CloneOperation().clone(
+        url: url,
+        path: tempDir.path,
+        bare: true,
+        credentials: credentials,
+      );
+      return clone.success;
+    } finally {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  }
+
+  Future<String> _ensureLocalRepoForRemote(String remoteUrl) async {
+    final supportDir = await _appSupportDir();
+    final repoRoot = Directory('${supportDir.path}/sync_repos');
+    await repoRoot.create(recursive: true);
+    final key = base64Url.encode(utf8.encode(remoteUrl)).replaceAll('=', '');
+    final localPath = '${repoRoot.path}/$key';
+
+    if (await Directory('$localPath/.git').exists()) {
+      return localPath;
+    }
+
+    final clone = await CloneOperation().clone(
+      url: remoteUrl,
+      path: localPath,
+      bare: false,
+    );
+    if (!clone.success) {
+      throw Exception('clone 失败: ${clone.error}');
+    }
+    return localPath;
+  }
+
+  Future<Credentials?> _buildCredentialsForUrl(String url) async {
+    if (!_isSshAddress(url)) {
+      return null;
+    }
+    final prepared = await prepareSshKeyForRepo(url);
+    if (prepared != null) {
+      return SshCredentials(privateKeyPath: prepared.privateKeyPath);
+    }
+    final home = Platform.environment['HOME'];
+    if (home == null || home.isEmpty) {
+      return null;
+    }
+    final keyCandidates = <String>[
+      '$home/.ssh/id_ed25519',
+      '$home/.ssh/id_rsa',
+    ];
+    for (final keyPath in keyCandidates) {
+      if (await File(keyPath).exists()) {
+        return SshCredentials(privateKeyPath: keyPath);
+      }
+    }
+    return null;
+  }
+
+  bool _isSshAddress(String value) {
+    return value.startsWith('ssh://') || RegExp(r'^[^@\s]+@[^:\s]+:.+').hasMatch(value);
+  }
+
+  Future<Directory> _sshKeyDirForRemote(String remoteUrl) async {
+    final supportDir = await _appSupportDir();
+    final root = Directory('${supportDir.path}/ssh_keys');
+    await root.create(recursive: true);
+    final key = base64Url.encode(utf8.encode(remoteUrl)).replaceAll('=', '');
+    return Directory('${root.path}/$key');
+  }
+
+  AsymmetricKeyPair<PublicKey, PrivateKey> _generateRsaKeyPair() {
+    final secureRandom = FortunaRandom();
+    final seed = Uint8List(32);
+    final random = Random.secure();
+    for (var i = 0; i < seed.length; i++) {
+      seed[i] = random.nextInt(256);
+    }
+    secureRandom.seed(KeyParameter(seed));
+    final generator = RSAKeyGenerator()
+      ..init(ParametersWithRandom(RSAKeyGeneratorParameters(BigInt.from(65537), 2048, 64), secureRandom));
+    return generator.generateKeyPair();
+  }
+
+  Future<Directory> _appSupportDir() async {
+    if (_storageRootOverride != null) {
+      await _storageRootOverride.create(recursive: true);
+      return _storageRootOverride;
+    }
+    return getApplicationSupportDirectory();
   }
 }
