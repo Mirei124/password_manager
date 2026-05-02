@@ -1,12 +1,11 @@
 import 'dart:io';
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:git_on_dart/git_on_dart.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ConflictChoice { keepLocal, useRemote, cancel }
@@ -110,8 +109,10 @@ class GitSyncService {
     }
     final keyDir = await _sshKeyDirForRemote(repoAddress);
     await keyDir.create(recursive: true);
-    final privateKeyFile = File('${keyDir.path}/id_rsa');
-    final publicKeyFile = File('${keyDir.path}/id_rsa.pub');
+    final privateKeyFile = File('${keyDir.path}/id_ed25519');
+    final publicKeyFile = File('${keyDir.path}/id_ed25519.pub');
+    final legacyPrivateKeyFile = File('${keyDir.path}/id_rsa');
+    final legacyPublicKeyFile = File('${keyDir.path}/id_rsa.pub');
 
     if (await privateKeyFile.exists() && await publicKeyFile.exists()) {
       return SshKeySetupResult(
@@ -120,23 +121,18 @@ class GitSyncService {
         generatedNow: false,
       );
     }
+    if (await legacyPrivateKeyFile.exists() && await legacyPublicKeyFile.exists()) {
+      return SshKeySetupResult(
+        privateKeyPath: legacyPrivateKeyFile.path,
+        publicKey: await legacyPublicKeyFile.readAsString(),
+        generatedNow: false,
+      );
+    }
 
-    final pair = _generateRsaKeyPair();
-    final publicKey = pair.publicKey as RSAPublicKey;
-    final privateKey = pair.privateKey as RSAPrivateKey;
-    final iqmp = privateKey.q!.modInverse(privateKey.p!);
-    final sshPair = OpenSSHRsaKeyPair(
-      publicKey.modulus!,
-      publicKey.exponent!,
-      privateKey.privateExponent!,
-      iqmp,
-      privateKey.p!,
-      privateKey.q!,
-      'password-manager',
-    );
+    final sshPair = await _generateEd25519KeyPair();
 
     final privatePem = sshPair.toPem();
-    final authorizedKey = 'ssh-rsa ${base64Encode(sshPair.toPublicKey().encode())} password-manager';
+    final authorizedKey = 'ssh-ed25519 ${base64Encode(sshPair.toPublicKey().encode())} password-manager';
 
     await privateKeyFile.writeAsString(privatePem, flush: true);
     await publicKeyFile.writeAsString(authorizedKey, flush: true);
@@ -158,8 +154,8 @@ class GitSyncService {
     }
     final keyDir = await _sshKeyDirForRemote(repoAddress);
     await keyDir.create(recursive: true);
-    final privateKeyFile = File('${keyDir.path}/id_rsa');
-    final publicKeyFile = File('${keyDir.path}/id_rsa.pub');
+    final privateKeyFile = File('${keyDir.path}/id_ed25519');
+    final publicKeyFile = File('${keyDir.path}/id_ed25519.pub');
     await privateKeyFile.writeAsString(privateKey, flush: true);
     await publicKeyFile.writeAsString(publicKey, flush: true);
   }
@@ -287,10 +283,22 @@ class GitSyncService {
     if (!_isSshAddress(url)) {
       return null;
     }
+    final keyDir = await _sshKeyDirForRemote(url);
+    final appKeyCandidates = <String>[
+      '${keyDir.path}/id_ed25519',
+      '${keyDir.path}/id_rsa',
+    ];
+    for (final keyPath in appKeyCandidates) {
+      if (await File(keyPath).exists()) {
+        return SshCredentials(privateKeyPath: keyPath);
+      }
+    }
+
     final prepared = await prepareSshKeyForRepo(url);
-    if (prepared != null) {
+    if (prepared != null && await File(prepared.privateKeyPath).exists()) {
       return SshCredentials(privateKeyPath: prepared.privateKeyPath);
     }
+
     final home = Platform.environment['HOME'];
     if (home == null || home.isEmpty) {
       return null;
@@ -319,17 +327,15 @@ class GitSyncService {
     return Directory('${root.path}/$key');
   }
 
-  AsymmetricKeyPair<PublicKey, PrivateKey> _generateRsaKeyPair() {
-    final secureRandom = FortunaRandom();
-    final seed = Uint8List(32);
-    final random = Random.secure();
-    for (var i = 0; i < seed.length; i++) {
-      seed[i] = random.nextInt(256);
-    }
-    secureRandom.seed(KeyParameter(seed));
-    final generator = RSAKeyGenerator()
-      ..init(ParametersWithRandom(RSAKeyGeneratorParameters(BigInt.from(65537), 2048, 64), secureRandom));
-    return generator.generateKeyPair();
+  Future<OpenSSHEd25519KeyPair> _generateEd25519KeyPair() async {
+    final keyPair = await Ed25519().newKeyPair();
+    final privateKeyBytes = await keyPair.extractPrivateKeyBytes();
+    final publicKeyBytes = (await keyPair.extractPublicKey()).bytes;
+    return OpenSSHEd25519KeyPair(
+      Uint8List.fromList(publicKeyBytes),
+      Uint8List.fromList(<int>[...privateKeyBytes, ...publicKeyBytes]),
+      'password-manager',
+    );
   }
 
   Future<Directory> _appSupportDir() async {

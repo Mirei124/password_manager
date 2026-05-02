@@ -82,7 +82,7 @@ void main() {
     final prepared = await service.prepareSshKeyForRepo(sshRepoUrl);
     expect(prepared, isNotNull);
     expect(prepared!.privateKeyPath.isNotEmpty, true);
-    expect(prepared.publicKey.startsWith('ssh-rsa '), true);
+    expect(prepared.publicKey.startsWith('ssh-ed25519 '), true);
   });
 
   test('sync with local-path remote is development-only and may fail in git_on_dart', () async {
