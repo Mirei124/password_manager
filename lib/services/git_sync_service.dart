@@ -50,6 +50,23 @@ class GitSyncService {
     await prefs.setString(_repoPathKey, path);
   }
 
+  Future<void> clearRepoPath() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_repoPathKey);
+  }
+
+  Future<void> clearGeneratedKeysAndLocalRepos() async {
+    final supportDir = await _appSupportDir();
+    final sshDir = Directory('${supportDir.path}/ssh_keys');
+    final repoDir = Directory('${supportDir.path}/sync_repos');
+    if (await sshDir.exists()) {
+      await sshDir.delete(recursive: true);
+    }
+    if (await repoDir.exists()) {
+      await repoDir.delete(recursive: true);
+    }
+  }
+
   Future<bool> validateRepo(String path) async {
     final value = path.trim();
     if (value.isEmpty) {
@@ -180,7 +197,15 @@ class GitSyncService {
         bare: true,
         credentials: credentials,
       );
-      return clone.success;
+      if (clone.success) {
+        return true;
+      }
+      final error = clone.error ?? '';
+      if (error.contains('Could not determine default branch')) {
+        // Remote is reachable but empty (no branches yet).
+        return true;
+      }
+      return false;
     } finally {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);

@@ -79,6 +79,20 @@ class _AppRootState extends State<AppRoot> {
     });
   }
 
+  Future<void> _resetAllData() async {
+    if (await _vaultService.vaultFile.exists()) {
+      await _vaultService.vaultFile.delete();
+    }
+    await _gitSyncService.clearRepoPath();
+    await _gitSyncService.clearGeneratedKeysAndLocalRepos();
+    _vaultService.lock();
+    setState(() {
+      _needsSetup = true;
+      _entries = [];
+      _syncMessage = '未同步';
+    });
+  }
+
   Future<void> _saveEntries(List<PasswordEntry> entries) async {
     final data = VaultData(
       version: 1,
@@ -197,7 +211,7 @@ class _AppRootState extends State<AppRoot> {
     }
 
     if (_vaultService.masterPassword == null) {
-      return UnlockPage(onSubmit: _unlock);
+      return UnlockPage(onSubmit: _unlock, onResetAllData: _resetAllData);
     }
 
     return HomePage(
