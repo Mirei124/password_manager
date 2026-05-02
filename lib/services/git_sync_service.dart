@@ -179,8 +179,9 @@ class GitSyncService {
 
     try {
       final repo = await GitRepository.open(localRepoPath);
+      final credentials = _isRemoteRepoAddress(normalizedRepoPath) ? await _buildCredentialsForUrl(normalizedRepoPath) : null;
       final pullOp = PullOperation(repo);
-      final pullResult = await pullOp.pull('origin');
+      final pullResult = await pullOp.pull('origin', credentials: credentials);
       if (!pullResult.success) {
         return SyncResult.fail('pull 失败: ${pullResult.error ?? 'unknown'}');
       }
@@ -200,7 +201,7 @@ class GitSyncService {
       }
 
       final pushOp = PushOperation(repo);
-      final pushResult = await pushOp.push('origin');
+      final pushResult = await pushOp.push('origin', credentials: credentials);
       if (!pushResult.success) {
         return SyncResult.fail('git push 失败: ${pushResult.error ?? 'unknown'}');
       }
