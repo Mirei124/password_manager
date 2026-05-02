@@ -29,6 +29,12 @@ class _SetupPageState extends State<SetupPage> {
           children: [
             const Text('请在首次启动时设置主密码和同步仓库路径。'),
             const SizedBox(height: 12),
+            if (_submitting) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 8),
+              const Text('正在校验仓库并初始化，请稍候...'),
+              const SizedBox(height: 12),
+            ],
             TextField(controller: _passwordController, obscureText: false, decoration: const InputDecoration(labelText: '主密码')),
             const SizedBox(height: 12),
             TextField(controller: _repoPathController, decoration: const InputDecoration(labelText: '同步仓库本地路径')),
