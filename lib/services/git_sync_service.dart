@@ -107,7 +107,7 @@ class GitSyncService {
     if (!_isSshAddress(repoAddress)) {
       return null;
     }
-    final keyDir = await _sshKeyDirForRemote(repoAddress);
+    final keyDir = await _sshKeyDir();
     await keyDir.create(recursive: true);
     final privateKeyFile = File('${keyDir.path}/id_ed25519');
     final publicKeyFile = File('${keyDir.path}/id_ed25519.pub');
@@ -152,7 +152,7 @@ class GitSyncService {
     if (!_isSshAddress(repoAddress)) {
       return;
     }
-    final keyDir = await _sshKeyDirForRemote(repoAddress);
+    final keyDir = await _sshKeyDir();
     await keyDir.create(recursive: true);
     final privateKeyFile = File('${keyDir.path}/id_ed25519');
     final publicKeyFile = File('${keyDir.path}/id_ed25519.pub');
@@ -283,7 +283,7 @@ class GitSyncService {
     if (!_isSshAddress(url)) {
       return null;
     }
-    final keyDir = await _sshKeyDirForRemote(url);
+    final keyDir = await _sshKeyDir();
     final appKeyCandidates = <String>[
       '${keyDir.path}/id_ed25519',
       '${keyDir.path}/id_rsa',
@@ -319,12 +319,11 @@ class GitSyncService {
     return value.startsWith('ssh://') || RegExp(r'^[^@\s]+@[^:\s]+:.+').hasMatch(value);
   }
 
-  Future<Directory> _sshKeyDirForRemote(String remoteUrl) async {
+  Future<Directory> _sshKeyDir() async {
     final supportDir = await _appSupportDir();
     final root = Directory('${supportDir.path}/ssh_keys');
     await root.create(recursive: true);
-    final key = base64Url.encode(utf8.encode(remoteUrl)).replaceAll('=', '');
-    return Directory('${root.path}/$key');
+    return Directory('${root.path}/default');
   }
 
   Future<OpenSSHEd25519KeyPair> _generateEd25519KeyPair() async {

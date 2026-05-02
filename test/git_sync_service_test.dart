@@ -85,6 +85,24 @@ void main() {
     expect(prepared.publicKey.startsWith('ssh-ed25519 '), true);
   });
 
+  test('prepareSshKeyForRepo reuses one key pair across different repositories', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('pm_prepare_single_ssh_key');
+    final service = GitSyncService(storageRootOverride: sandbox);
+
+    const repoA = 'ssh://k@127.0.0.1/home/k/test/test_repo_a';
+    const repoB = 'ssh://k@127.0.0.1/home/k/test/test_repo_b';
+
+    final preparedA = await service.prepareSshKeyForRepo(repoA);
+    final preparedB = await service.prepareSshKeyForRepo(repoB);
+
+    expect(preparedA, isNotNull);
+    expect(preparedB, isNotNull);
+    expect(preparedA!.privateKeyPath, preparedB!.privateKeyPath);
+    expect(preparedA.publicKey, preparedB.publicKey);
+    expect(preparedB.generatedNow, false);
+  });
+
   test('sync with local-path remote is development-only and may fail in git_on_dart', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
 
