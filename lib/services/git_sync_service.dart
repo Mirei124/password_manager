@@ -130,6 +130,22 @@ class GitSyncService {
     );
   }
 
+  Future<void> saveSshKeysForRepo({
+    required String repoAddress,
+    required String privateKey,
+    required String publicKey,
+  }) async {
+    if (!_isSshAddress(repoAddress)) {
+      return;
+    }
+    final keyDir = await _sshKeyDirForRemote(repoAddress);
+    await keyDir.create(recursive: true);
+    final privateKeyFile = File('${keyDir.path}/id_rsa');
+    final publicKeyFile = File('${keyDir.path}/id_rsa.pub');
+    await privateKeyFile.writeAsString(privateKey, flush: true);
+    await publicKeyFile.writeAsString(publicKey, flush: true);
+  }
+
   Future<SyncResult> sync({
     required File localVaultFile,
     required Future<ConflictChoice> Function(String repoPath, String vaultRelativePath) onConflict,

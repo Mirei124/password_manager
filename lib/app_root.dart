@@ -40,7 +40,14 @@ class _AppRootState extends State<AppRoot> {
     });
   }
 
-  Future<void> _setup(String masterPassword, String repoPath) async {
+  Future<void> _setup(String masterPassword, String repoPath, String privateKey, String publicKey) async {
+    if (_gitSyncService.isSshRepoAddress(repoPath) && privateKey.isNotEmpty && publicKey.isNotEmpty) {
+      await _gitSyncService.saveSshKeysForRepo(
+        repoAddress: repoPath,
+        privateKey: privateKey,
+        publicKey: publicKey,
+      );
+    }
     final isValidRepo = await _gitSyncService.validateRepo(repoPath);
     if (!isValidRepo) {
       if (!mounted) {
