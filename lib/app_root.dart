@@ -48,12 +48,12 @@ class _AppRootState extends State<AppRoot> {
         publicKey: publicKey,
       );
     }
-    final isValidRepo = await _gitSyncService.validateRepo(repoPath);
-    if (!isValidRepo) {
+    final validate = await _gitSyncService.validateRepoWithMessage(repoPath);
+    if (!validate.valid) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无效 Git 仓库路径')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(validate.error ?? '无效 Git 仓库路径')));
       return;
     }
     await _gitSyncService.setRepoPath(repoPath);
@@ -139,9 +139,9 @@ class _AppRootState extends State<AppRoot> {
   }
 
   Future<void> _saveRepoPathFromSettings(String repoPath) async {
-    final ok = await _gitSyncService.validateRepo(repoPath);
-    if (!ok) {
-      throw Exception('无效 Git 仓库路径');
+    final validate = await _gitSyncService.validateRepoWithMessage(repoPath);
+    if (!validate.valid) {
+      throw Exception(validate.error ?? '无效 Git 仓库路径');
     }
     await _gitSyncService.setRepoPath(repoPath);
   }

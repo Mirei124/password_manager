@@ -33,6 +33,16 @@ class SshKeySetupResult {
   final bool generatedNow;
 }
 
+class RepoValidationResult {
+  const RepoValidationResult({required this.valid, this.error});
+
+  final bool valid;
+  final String? error;
+
+  static const ok = RepoValidationResult(valid: true);
+  static RepoValidationResult fail(String error) => RepoValidationResult(valid: false, error: error);
+}
+
 class GitSyncService {
   GitSyncService({Directory? storageRootOverride}) : _storageRootOverride = storageRootOverride;
 
@@ -68,18 +78,26 @@ class GitSyncService {
   }
 
   Future<bool> validateRepo(String path) async {
+    final result = await validateRepoWithMessage(path);
+    return result.valid;
+  }
+
+  Future<RepoValidationResult> validateRepoWithMessage(String path) async {
     final value = path.trim();
     if (value.isEmpty) {
-      return false;
+      return RepoValidationResult.fail('仓库地址不能为空');
     }
     if (_isRemoteRepoAddress(value)) {
       return _validateRemoteRepoConnection(_normalizeRemoteUrl(value));
     }
     final dir = Directory(value);
     if (!await dir.exists()) {
-      return false;
+      return RepoValidationResult.fail('本地路径不存在: $value');
     }
-    return Directory('$value/.git').exists();
+    if (!await Directory('$value/.git').exists()) {
+      return RepoValidationResult.fail('该路径不是 Git 仓库（缺少 .git）: $value');
+    }
+    return RepoValidationResult.ok;
   }
 
   bool isSshRepoAddress(String value) {
@@ -215,7 +233,7 @@ class GitSyncService {
     return uri.replace(port: 22).toString();
   }
 
-  Future<bool> _validateRemoteRepoConnection(String url) async {
+  Future<RepoValidationResult> _validateRemoteRepoConnection(String url) async {
     final tempDir = await Directory.systemTemp.createTemp('pm_repo_validate_');
     try {
       final credentials = await _buildCredentialsForUrl(url);
@@ -226,14 +244,16 @@ class GitSyncService {
         credentials: credentials,
       );
       if (clone.success) {
-        return true;
+        return RepoValidationResult.ok;
       }
       final error = clone.error ?? '';
       if (error.contains('Could not determine default branch')) {
         // Remote is reachable but empty (no branches yet).
-        return true;
+        return RepoValidationResult.ok;
       }
-      return false;
+      return RepoValidationResult.fail('远端仓库连接失败: ${error.isEmpty ? 'unknown' : error}');
+    } catch (e) {
+      return RepoValidationResult.fail('远端仓库校验异常: $e');
     } finally {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
