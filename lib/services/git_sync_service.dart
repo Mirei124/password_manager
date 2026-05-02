@@ -73,7 +73,7 @@ class GitSyncService {
       return false;
     }
     if (_isRemoteRepoAddress(value)) {
-      return _validateRemoteRepoConnection(value);
+      return _validateRemoteRepoConnection(_normalizeRemoteUrl(value));
     }
     final dir = Directory(value);
     if (!await dir.exists()) {
@@ -154,7 +154,8 @@ class GitSyncService {
     if (repoPath == null || repoPath.isEmpty) {
       return SyncResult.fail('未配置 Git 仓库路径');
     }
-    final localRepoPath = _isRemoteRepoAddress(repoPath) ? await _ensureLocalRepoForRemote(repoPath) : repoPath;
+    final normalizedRepoPath = _normalizeRemoteUrl(repoPath);
+    final localRepoPath = _isRemoteRepoAddress(normalizedRepoPath) ? await _ensureLocalRepoForRemote(normalizedRepoPath) : normalizedRepoPath;
     if (!await validateRepo(localRepoPath)) {
       return SyncResult.fail('Git 仓库路径无效');
     }
@@ -201,6 +202,17 @@ class GitSyncService {
         value.startsWith('https://') ||
         value.startsWith('ssh://') ||
         RegExp(r'^[^@\s]+@[^:\s]+:.+').hasMatch(value);
+  }
+
+  String _normalizeRemoteUrl(String value) {
+    if (!value.startsWith('ssh://')) {
+      return value;
+    }
+    final uri = Uri.parse(value);
+    if (uri.port != 0) {
+      return value;
+    }
+    return uri.replace(port: 22).toString();
   }
 
   Future<bool> _validateRemoteRepoConnection(String url) async {
