@@ -268,10 +268,12 @@ class GitSyncService {
       return localPath;
     }
 
+    final credentials = await _buildCredentialsForUrl(remoteUrl);
     final clone = await CloneOperation().clone(
       url: remoteUrl,
       path: localPath,
       bare: false,
+      credentials: credentials,
     );
     if (!clone.success) {
       throw Exception('clone 失败: ${clone.error}');
