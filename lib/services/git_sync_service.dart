@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -231,15 +232,22 @@ class GitSyncService {
   }
 
   Future<RepoValidationResult> _validateRemoteRepoConnection(String url) async {
+    if (_isSshAddress(url)) {
+      return _validateSshRemoteRepoConnection(url);
+    }
+    return _validateHttpRemoteRepoConnection(url);
+  }
+
+  Future<RepoValidationResult> _validateHttpRemoteRepoConnection(String url) async {
     final tempDir = await Directory.systemTemp.createTemp('pm_repo_validate_');
     try {
-      final credentials = await _buildCredentialsForUrl(url);
-      final clone = await CloneOperation().clone(
-        url: url,
-        path: tempDir.path,
-        bare: true,
-        credentials: credentials,
-      );
+      final clone = await CloneOperation()
+          .clone(
+            url: url,
+            path: tempDir.path,
+            bare: true,
+          )
+          .timeout(const Duration(seconds: 15));
       if (clone.success) {
         return RepoValidationResult.ok;
       }
@@ -255,6 +263,47 @@ class GitSyncService {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
+    }
+  }
+
+  Future<RepoValidationResult> _validateSshRemoteRepoConnection(String url) async {
+    final credentials = await _buildCredentialsForUrl(url);
+    if (credentials is! SshCredentials) {
+      return RepoValidationResult.fail('SSH 仓库缺少可用私钥凭据');
+    }
+
+    try {
+      final sshUrl = _parseSshUrl(url);
+      final privateKey = await File(credentials.privateKeyPath).readAsString();
+      final socket = await SSHSocket.connect(
+        sshUrl.host,
+        sshUrl.port,
+        timeout: const Duration(seconds: 10),
+      );
+      final client = SSHClient(
+        socket,
+        username: sshUrl.username,
+        identities: [...SSHKeyPair.fromPem(privateKey, credentials.passphrase)],
+      );
+      try {
+        final safePath = sshUrl.path.replaceAll("'", "'\"'\"'");
+        final session = await client
+            .execute("test -d '$safePath' && echo PM_REPO_OK")
+            .timeout(const Duration(seconds: 10));
+        final outputChunks = await session.stdout.toList().timeout(const Duration(seconds: 10));
+        final output = utf8.decode(outputChunks.expand((x) => x).toList());
+        if (output.contains('PM_REPO_OK')) {
+          return RepoValidationResult.ok;
+        }
+        return RepoValidationResult.fail('SSH 可连接，但远端仓库路径不存在或不可访问: ${sshUrl.path}');
+      } finally {
+        client.close();
+        await client.done.timeout(const Duration(seconds: 5));
+      }
+    } on TimeoutException {
+      return RepoValidationResult.fail('SSH 仓库校验超时，请检查网络/端口/防火墙');
+    } catch (e) {
+      return RepoValidationResult.fail('SSH 仓库校验失败: $e');
     }
   }
 
@@ -322,6 +371,31 @@ class GitSyncService {
     return value.startsWith('ssh://') || RegExp(r'^[^@\s]+@[^:\s]+:.+').hasMatch(value);
   }
 
+  _SshUrlComponents _parseSshUrl(String url) {
+    if (url.contains('@') && !url.startsWith('ssh://')) {
+      final parts = url.split('@');
+      final userPart = parts[0];
+      final remaining = parts[1];
+      final colonIndex = remaining.indexOf(':');
+      final host = remaining.substring(0, colonIndex);
+      final path = remaining.substring(colonIndex + 1);
+      return _SshUrlComponents(
+        username: userPart.isEmpty ? 'git' : userPart,
+        host: host,
+        port: 22,
+        path: path.startsWith('/') ? path : '/$path',
+      );
+    }
+
+    final uri = Uri.parse(url);
+    return _SshUrlComponents(
+      username: uri.userInfo.isEmpty ? 'git' : uri.userInfo,
+      host: uri.host,
+      port: uri.port == 0 ? 22 : uri.port,
+      path: uri.path,
+    );
+  }
+
   Future<Directory> _sshKeyDir() async {
     final supportDir = await _appSupportDir();
     final root = Directory('${supportDir.path}/ssh_keys');
@@ -347,4 +421,18 @@ class GitSyncService {
     }
     return getApplicationSupportDirectory();
   }
+}
+
+class _SshUrlComponents {
+  const _SshUrlComponents({
+    required this.username,
+    required this.host,
+    required this.port,
+    required this.path,
+  });
+
+  final String username;
+  final String host;
+  final int port;
+  final String path;
 }
