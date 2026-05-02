@@ -54,7 +54,10 @@ class GitSyncService {
     final pull = await _runGit(repoPath, ['pull', '--rebase']);
     if (pull.exitCode != 0) {
       final status = await _runGit(repoPath, ['status', '--porcelain']);
-      final hasVaultConflict = status.stdout.toString().split('\n').any((line) => line.startsWith('UU $_vaultRelativePath'));
+      final hasVaultConflict = status.stdout
+          .toString()
+          .split('\n')
+          .any((line) => _isConflictStatusForVault(line, _vaultRelativePath));
       if (!hasVaultConflict) {
         return SyncResult.fail('pull 失败: ${pull.stderr}');
       }
@@ -105,5 +108,15 @@ class GitSyncService {
 
   Future<ProcessResult> _runGit(String repoPath, List<String> args) {
     return Process.run('git', args, workingDirectory: repoPath, environment: {'GIT_EDITOR': 'true'});
+  }
+
+  bool _isConflictStatusForVault(String line, String vaultRelativePath) {
+    if (line.length < 4) {
+      return false;
+    }
+    final code = line.substring(0, 2);
+    final path = line.substring(3).trim();
+    const conflictCodes = <String>{'DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'};
+    return path == vaultRelativePath && conflictCodes.contains(code);
   }
 }

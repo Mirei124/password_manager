@@ -39,7 +39,16 @@ class _AppRootState extends State<AppRoot> {
     });
   }
 
-  Future<void> _setup(String masterPassword) async {
+  Future<void> _setup(String masterPassword, String repoPath) async {
+    final isValidRepo = await _gitSyncService.validateRepo(repoPath);
+    if (!isValidRepo) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无效 Git 仓库路径')));
+      return;
+    }
+    await _gitSyncService.setRepoPath(repoPath);
     await _vaultService.createVault(masterPassword);
     final data = await _vaultService.unlock(masterPassword);
     setState(() {
