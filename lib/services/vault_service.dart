@@ -35,6 +35,11 @@ class VaultService {
     await save(data);
   }
 
+  Future<void> changeMasterPassword(String newPassword, VaultData currentData) async {
+    masterPassword = newPassword;
+    await save(currentData);
+  }
+
   Future<VaultData> unlock(String password) async {
     final raw = jsonDecode(await vaultFile.readAsString()) as Map<String, dynamic>;
     final salt = base64Decode(raw['salt'] as String);

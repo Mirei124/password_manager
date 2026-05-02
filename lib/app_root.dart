@@ -4,6 +4,7 @@ import 'models/password_entry.dart';
 import 'models/vault_data.dart';
 import 'pages/home_page.dart';
 import 'pages/setup_page.dart';
+import 'pages/settings_page.dart';
 import 'pages/unlock_page.dart';
 import 'services/git_sync_service.dart';
 import 'services/vault_service.dart';
@@ -99,44 +100,42 @@ class _AppRootState extends State<AppRoot> {
   }
 
   Future<void> _configureRepo() async {
-    final controller = TextEditingController(text: await _gitSyncService.getRepoPath());
+    final currentRepoPath = await _gitSyncService.getRepoPath() ?? '';
     if (!mounted) {
       return;
     }
-    await showDialog<void>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('配置 Git 仓库路径'),
-          content: TextField(
-            controller: controller,
-            decoration: const InputDecoration(labelText: '本地仓库绝对路径'),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-            TextButton(
-              onPressed: () async {
-                final ok = await _gitSyncService.validateRepo(controller.text.trim());
-                if (!ok) {
-                  if (!context.mounted) {
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无效 Git 仓库路径')));
-                  return;
-                }
-                await _gitSyncService.setRepoPath(controller.text.trim());
-                if (!context.mounted) {
-                  return;
-                }
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('仓库路径已保存')));
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        );
-      },
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(
+          initialRepoPath: currentRepoPath,
+          onSaveRepoPath: _saveRepoPathFromSettings,
+          onPrepareSshKey: _prepareSshKeyFromSettings,
+          onChangeMasterPassword: _changeMasterPasswordFromSettings,
+        ),
+      ),
     );
+  }
+
+  Future<void> _saveRepoPathFromSettings(String repoPath) async {
+    final ok = await _gitSyncService.validateRepo(repoPath);
+    if (!ok) {
+      throw Exception('无效 Git 仓库路径');
+    }
+    await _gitSyncService.setRepoPath(repoPath);
+  }
+
+  Future<String?> _prepareSshKeyFromSettings(String repoPath) async {
+    final prepared = await _gitSyncService.prepareSshKeyForRepo(repoPath);
+    return prepared?.publicKey;
+  }
+
+  Future<void> _changeMasterPasswordFromSettings(String newMasterPassword) async {
+    if (_vaultService.masterPassword == null) {
+      throw Exception('当前未解锁');
+    }
+    final currentData = await _vaultService.unlock(_vaultService.masterPassword!);
+    await _vaultService.changeMasterPassword(newMasterPassword, currentData);
   }
 
   Future<void> _sync() async {
