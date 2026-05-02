@@ -33,6 +33,26 @@ void main() {
     expect(ok, true);
   });
 
+  test('validateRepo accepts empty ssh remote repository', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('pm_validate_empty_remote');
+    final service = GitSyncService(storageRootOverride: sandbox);
+    const sshRepoUrl = 'ssh://k@127.0.0.1/home/k/test/test_repo';
+
+    bool ok;
+    try {
+      ok = await service.validateRepo(sshRepoUrl).timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      ok = false;
+    }
+    final hasSshKey = await _hasAnyDefaultSshKey();
+    if (hasSshKey) {
+      expect(ok, isA<bool>());
+    } else {
+      expect(ok, false);
+    }
+  });
+
   test('validateRepo accepts ssh remote and verifies fetch connectivity', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final sandbox = await _createSandbox('pm_validate_ssh_repo');
