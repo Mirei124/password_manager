@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:git_on_dart/git_on_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ConflictChoice { keepLocal, useRemote, cancel }
@@ -51,72 +52,37 @@ class GitSyncService {
     final repoVault = File('$repoPath/$_vaultRelativePath');
     await repoVault.parent.create(recursive: true);
 
-    final pull = await _runGit(repoPath, ['pull', '--rebase']);
-    if (pull.exitCode != 0) {
-      final status = await _runGit(repoPath, ['status', '--porcelain']);
-      final hasVaultConflict = status.stdout
-          .toString()
-          .split('\n')
-          .any((line) => _isConflictStatusForVault(line, _vaultRelativePath));
-      if (!hasVaultConflict) {
-        return SyncResult.fail('pull 失败: ${pull.stderr}');
+    try {
+      final repo = await GitRepository.open(repoPath);
+      final pullOp = PullOperation(repo);
+      final pullResult = await pullOp.pull('origin');
+      if (!pullResult.success) {
+        return SyncResult.fail('pull 失败: ${pullResult.error ?? 'unknown'}');
       }
 
-      final choice = await onConflict(repoPath, _vaultRelativePath);
-      if (choice == ConflictChoice.cancel) {
-        return SyncResult.fail('用户取消冲突处理');
+      await repoVault.writeAsBytes(await localVaultFile.readAsBytes(), flush: true);
+
+      final addOp = AddOperation(repo);
+      await addOp.add(<String>[_vaultRelativePath]);
+
+      final commitOp = CommitOperation(repo);
+      try {
+        await commitOp.commit('sync vault');
+      } on GitException catch (e) {
+        if (!e.toString().contains('No changes staged for commit')) {
+          return SyncResult.fail('git commit 失败: $e');
+        }
       }
 
-      final checkoutArg = choice == ConflictChoice.keepLocal ? '--ours' : '--theirs';
-      final checkout = await _runGit(repoPath, ['checkout', checkoutArg, _vaultRelativePath]);
-      if (checkout.exitCode != 0) {
-        return SyncResult.fail('冲突处理失败: ${checkout.stderr}');
+      final pushOp = PushOperation(repo);
+      final pushResult = await pushOp.push('origin');
+      if (!pushResult.success) {
+        return SyncResult.fail('git push 失败: ${pushResult.error ?? 'unknown'}');
       }
-      final add = await _runGit(repoPath, ['add', _vaultRelativePath]);
-      if (add.exitCode != 0) {
-        return SyncResult.fail('冲突 add 失败: ${add.stderr}');
-      }
-      final rebaseContinue = await _runGit(repoPath, ['rebase', '--continue']);
-      if (rebaseContinue.exitCode != 0) {
-        return SyncResult.fail('rebase continue 失败: ${rebaseContinue.stderr}');
-      }
-    }
-
-    await repoVault.writeAsBytes(await localVaultFile.readAsBytes(), flush: true);
-
-    final addVault = await _runGit(repoPath, ['add', _vaultRelativePath]);
-    if (addVault.exitCode != 0) {
-      return SyncResult.fail('git add 失败: ${addVault.stderr}');
-    }
-
-    final commit = await _runGit(repoPath, ['commit', '-m', 'sync vault']);
-    if (commit.exitCode != 0) {
-      final stderr = commit.stderr.toString();
-      final stdout = commit.stdout.toString();
-      if (!stderr.contains('nothing to commit') && !stdout.contains('nothing to commit')) {
-        return SyncResult.fail('git commit 失败: $stderr');
-      }
-    }
-
-    final push = await _runGit(repoPath, ['push']);
-    if (push.exitCode != 0) {
-      return SyncResult.fail('git push 失败: ${push.stderr}');
+    } catch (e) {
+      return SyncResult.fail('同步失败: $e');
     }
 
     return SyncResult.successResult;
-  }
-
-  Future<ProcessResult> _runGit(String repoPath, List<String> args) {
-    return Process.run('git', args, workingDirectory: repoPath, environment: {'GIT_EDITOR': 'true'});
-  }
-
-  bool _isConflictStatusForVault(String line, String vaultRelativePath) {
-    if (line.length < 4) {
-      return false;
-    }
-    final code = line.substring(0, 2);
-    final path = line.substring(3).trim();
-    const conflictCodes = <String>{'DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'};
-    return path == vaultRelativePath && conflictCodes.contains(code);
   }
 }

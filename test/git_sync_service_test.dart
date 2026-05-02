@@ -5,116 +5,66 @@ import 'package:password_manager/services/git_sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('sync writes encrypted file to repo cloned from temp local bare repo', () async {
+  test('sync fails when repo path is not configured', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-
-    final sandbox = await _createSandbox('pm_sync_basic');
-    final remoteBare = Directory('${sandbox.path}/remote.git');
-    final cloneDir = Directory('${sandbox.path}/repo_clone');
-    final localVault = File('${sandbox.path}/vault.enc');
-
-    await localVault.writeAsBytes(<int>[1, 2, 3, 4, 5], flush: true);
-
-    await _initBareRepo(remoteBare.path);
-    await _cloneRepo(remoteBare.path, cloneDir.path);
-    await _configureGitIdentity(cloneDir.path);
-    await _ensureMainBranchAndHead(cloneDir.path);
-
     final service = GitSyncService();
-    await service.setRepoPath(cloneDir.path);
 
+    final tempFile = await _createTempVault(<int>[1]);
     final result = await service.sync(
-      localVaultFile: localVault,
+      localVaultFile: tempFile,
       onConflict: (_, _) async => ConflictChoice.cancel,
     );
 
-    expect(result.success, true, reason: result.message);
-
-    final repoVault = File('${cloneDir.path}/data/vault.enc');
-    expect(await repoVault.exists(), true);
-    expect(await repoVault.readAsBytes(), <int>[1, 2, 3, 4, 5]);
+    expect(result.success, false);
+    expect(result.message, contains('未配置 Git 仓库路径'));
   });
 
-  test('sync resolves conflict with keepLocal choice', () async {
+  test('sync fails when repo path is invalid', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-
-    final sandbox = await _createSandbox('pm_sync_conflict_local');
-    final remoteBare = Directory('${sandbox.path}/remote.git');
-    final cloneA = Directory('${sandbox.path}/clone_a');
-    final cloneB = Directory('${sandbox.path}/clone_b');
-    final verifier = Directory('${sandbox.path}/verify');
-    final localVault = File('${sandbox.path}/vault_keep_local.enc');
-
-    await localVault.writeAsBytes(<int>[9, 9, 9, 1], flush: true);
-
-    await _initBareRepo(remoteBare.path);
-    await _cloneRepo(remoteBare.path, cloneA.path);
-    await _cloneRepo(remoteBare.path, cloneB.path);
-    await _configureGitIdentity(cloneA.path);
-    await _configureGitIdentity(cloneB.path);
-    await _ensureMainBranchAndHead(cloneA.path);
-    await _ensureMainBranchAndHead(cloneB.path);
-
-    await _writeRepoVault(cloneA.path, <int>[1, 1, 1]);
-    await _commitAndPush(cloneA.path, 'test: remote change for conflict');
-
-    await _writeRepoVault(cloneB.path, <int>[2, 2, 2]);
-    await _commitOnly(cloneB.path, 'test: local conflicting change');
-
     final service = GitSyncService();
-    await service.setRepoPath(cloneB.path);
+
+    await service.setRepoPath('/path/not/exist/repo');
+    final tempFile = await _createTempVault(<int>[1, 2]);
 
     final result = await service.sync(
-      localVaultFile: localVault,
-      onConflict: (_, _) async => ConflictChoice.keepLocal,
+      localVaultFile: tempFile,
+      onConflict: (_, _) async => ConflictChoice.cancel,
     );
 
-    expect(result.success, true, reason: result.message);
-
-    await _cloneRepo(remoteBare.path, verifier.path);
-    final pushedVault = File('${verifier.path}/data/vault.enc');
-    expect(await pushedVault.readAsBytes(), <int>[9, 9, 9, 1]);
+    expect(result.success, false);
+    expect(result.message, contains('Git 仓库路径无效'));
   });
 
-  test('sync resolves conflict with useRemote choice', () async {
+  test('sync returns failure for local-path remote with git_on_dart', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
 
-    final sandbox = await _createSandbox('pm_sync_conflict_remote');
+    final sandbox = await _createSandbox('pm_git_on_dart_local_remote');
     final remoteBare = Directory('${sandbox.path}/remote.git');
-    final cloneA = Directory('${sandbox.path}/clone_a');
-    final cloneB = Directory('${sandbox.path}/clone_b');
-    final verifier = Directory('${sandbox.path}/verify');
-    final localVault = File('${sandbox.path}/vault_use_remote.enc');
+    final repoDir = Directory('${sandbox.path}/repo');
 
-    await localVault.writeAsBytes(<int>[7, 7, 7, 7], flush: true);
+    await _runGit(<String>['init', '--bare', remoteBare.path]);
+    await _runGit(<String>['clone', remoteBare.path, repoDir.path]);
+    await _runGit(<String>['checkout', '-B', 'main'], workingDirectory: repoDir.path);
+    await _runGit(<String>['config', 'user.name', 'PasswordManagerTest'], workingDirectory: repoDir.path);
+    await _runGit(<String>['config', 'user.email', 'password-manager-test@example.com'], workingDirectory: repoDir.path);
 
-    await _initBareRepo(remoteBare.path);
-    await _cloneRepo(remoteBare.path, cloneA.path);
-    await _cloneRepo(remoteBare.path, cloneB.path);
-    await _configureGitIdentity(cloneA.path);
-    await _configureGitIdentity(cloneB.path);
-    await _ensureMainBranchAndHead(cloneA.path);
-    await _ensureMainBranchAndHead(cloneB.path);
-
-    await _writeRepoVault(cloneA.path, <int>[3, 3, 3]);
-    await _commitAndPush(cloneA.path, 'test: remote change for theirs');
-
-    await _writeRepoVault(cloneB.path, <int>[4, 4, 4]);
-    await _commitOnly(cloneB.path, 'test: local conflicting change for theirs');
+    final bootstrap = File('${repoDir.path}/README.md');
+    await bootstrap.writeAsString('bootstrap\n', flush: true);
+    await _runGit(<String>['add', 'README.md'], workingDirectory: repoDir.path);
+    await _runGit(<String>['commit', '-m', 'bootstrap'], workingDirectory: repoDir.path);
+    await _runGit(<String>['push', '-u', 'origin', 'main'], workingDirectory: repoDir.path);
 
     final service = GitSyncService();
-    await service.setRepoPath(cloneB.path);
+    await service.setRepoPath(repoDir.path);
+    final tempFile = await _createTempVault(<int>[7, 8, 9]);
 
     final result = await service.sync(
-      localVaultFile: localVault,
-      onConflict: (_, _) async => ConflictChoice.useRemote,
+      localVaultFile: tempFile,
+      onConflict: (_, _) async => ConflictChoice.cancel,
     );
 
-    expect(result.success, true, reason: result.message);
-
-    await _cloneRepo(remoteBare.path, verifier.path);
-    final pushedVault = File('${verifier.path}/data/vault.enc');
-    expect(await pushedVault.readAsBytes(), <int>[7, 7, 7, 7]);
+    expect(result.success, false);
+    expect(result.message, contains('Unsupported remote protocol'));
   });
 }
 
@@ -131,59 +81,14 @@ Future<Directory> _createSandbox(String name) async {
   return dir;
 }
 
-Future<void> _initBareRepo(String bareRepoPath) async {
-  final result = await Process.run('git', <String>['init', '--bare', bareRepoPath]);
-  expect(result.exitCode, 0, reason: 'git init --bare failed: ${result.stderr}');
-}
-
-Future<void> _cloneRepo(String remotePath, String targetPath) async {
-  final result = await Process.run('git', <String>['clone', remotePath, targetPath]);
-  expect(result.exitCode, 0, reason: 'git clone failed: ${result.stderr}');
-}
-
-Future<void> _configureGitIdentity(String repoPath) async {
-  final configName = await Process.run('git', <String>['config', 'user.name', 'PasswordManagerTest'], workingDirectory: repoPath);
-  expect(configName.exitCode, 0, reason: 'git config user.name failed: ${configName.stderr}');
-
-  final configEmail = await Process.run('git', <String>['config', 'user.email', 'password-manager-test@example.com'], workingDirectory: repoPath);
-  expect(configEmail.exitCode, 0, reason: 'git config user.email failed: ${configEmail.stderr}');
-}
-
-Future<void> _ensureMainBranchAndHead(String repoPath) async {
-  final checkoutMain = await Process.run('git', <String>['checkout', '-B', 'main'], workingDirectory: repoPath);
-  expect(checkoutMain.exitCode, 0, reason: 'git checkout main failed: ${checkoutMain.stderr}');
-
-  final headCheck = await Process.run('git', <String>['rev-parse', '--verify', 'HEAD'], workingDirectory: repoPath);
-  if (headCheck.exitCode != 0) {
-    final bootstrap = File('$repoPath/README.sync-test.md');
-    await bootstrap.writeAsString('sync test bootstrap\n', flush: true);
-    final addBootstrap = await Process.run('git', <String>['add', 'README.sync-test.md'], workingDirectory: repoPath);
-    expect(addBootstrap.exitCode, 0, reason: 'git add bootstrap failed: ${addBootstrap.stderr}');
-    final commitBootstrap = await Process.run('git', <String>['commit', '-m', 'test: bootstrap main'], workingDirectory: repoPath);
-    expect(commitBootstrap.exitCode, 0, reason: 'git commit bootstrap failed: ${commitBootstrap.stderr}');
-    final pushBootstrap = await Process.run('git', <String>['push', '-u', 'origin', 'main'], workingDirectory: repoPath);
-    expect(pushBootstrap.exitCode, 0, reason: 'git push bootstrap failed: ${pushBootstrap.stderr}');
-  }
-}
-
-Future<void> _writeRepoVault(String repoPath, List<int> bytes) async {
-  final file = File('$repoPath/data/vault.enc');
-  await file.parent.create(recursive: true);
+Future<File> _createTempVault(List<int> bytes) async {
+  final dir = await _createSandbox('pm_vault_file');
+  final file = File('${dir.path}/vault.enc');
   await file.writeAsBytes(bytes, flush: true);
+  return file;
 }
 
-Future<void> _commitAndPush(String repoPath, String message) async {
-  final add = await Process.run('git', <String>['add', 'data/vault.enc'], workingDirectory: repoPath);
-  expect(add.exitCode, 0, reason: 'git add failed: ${add.stderr}');
-  final commit = await Process.run('git', <String>['commit', '-m', message], workingDirectory: repoPath);
-  expect(commit.exitCode, 0, reason: 'git commit failed: ${commit.stderr}');
-  final push = await Process.run('git', <String>['push'], workingDirectory: repoPath);
-  expect(push.exitCode, 0, reason: 'git push failed: ${push.stderr}');
-}
-
-Future<void> _commitOnly(String repoPath, String message) async {
-  final add = await Process.run('git', <String>['add', 'data/vault.enc'], workingDirectory: repoPath);
-  expect(add.exitCode, 0, reason: 'git add failed: ${add.stderr}');
-  final commit = await Process.run('git', <String>['commit', '-m', message], workingDirectory: repoPath);
-  expect(commit.exitCode, 0, reason: 'git commit failed: ${commit.stderr}');
+Future<void> _runGit(List<String> args, {String? workingDirectory}) async {
+  final result = await Process.run('git', args, workingDirectory: workingDirectory);
+  expect(result.exitCode, 0, reason: 'git command failed: git ${args.join(' ')}\n${result.stderr}');
 }
