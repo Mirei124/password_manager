@@ -47,3 +47,4 @@ app.*.map.json
 devtools_options.yaml
 
 .tmp_sync_test_repos/
+third_party/git2dart_binaries/android/.cxx/
