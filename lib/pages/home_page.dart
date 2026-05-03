@@ -1,27 +1,29 @@
 import 'package:flutter/material.dart';
 
-import '../models/entry_action_result.dart';
 import '../models/password_entry.dart';
-import 'entry_detail_page.dart';
-import 'entry_edit_page.dart';
+import '../models/sync_status.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
     required this.entries,
-    required this.syncMessage,
-    required this.onSaveEntries,
+    required this.busy,
+    required this.syncStatus,
     required this.onLock,
-    required this.onConfigureRepo,
     required this.onSync,
+    required this.onOpenSettings,
+    required this.onCreateEntry,
+    required this.onOpenEntry,
   });
 
   final List<PasswordEntry> entries;
-  final String syncMessage;
-  final Future<void> Function(List<PasswordEntry> entries) onSaveEntries;
+  final bool busy;
+  final SyncStatus syncStatus;
   final VoidCallback onLock;
-  final Future<void> Function() onConfigureRepo;
   final Future<void> Function() onSync;
+  final Future<void> Function() onOpenSettings;
+  final Future<void> Function() onCreateEntry;
+  final Future<void> Function(PasswordEntry entry) onOpenEntry;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -31,84 +33,171 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController _searchController = TextEditingController();
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final keyword = _searchController.text.trim().toLowerCase();
-    final filtered = widget.entries.where((entry) {
-      return entry.appName.toLowerCase().contains(keyword) || entry.username.toLowerCase().contains(keyword);
-    }).toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final filteredEntries = widget.entries
+        .where((entry) => entry.matches(_searchController.text))
+        .toList();
+    final statusColor = switch (widget.syncStatus.type) {
+      SyncStatusType.success => Colors.green.shade700,
+      SyncStatusType.failure => Colors.red.shade700,
+      SyncStatusType.inProgress => Colors.orange.shade700,
+      SyncStatusType.idle => Theme.of(context).colorScheme.primary,
+    };
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('密码管理器'),
+        title: const Text('Password Manager'),
         actions: [
-          IconButton(onPressed: widget.onConfigureRepo, icon: const Icon(Icons.settings), tooltip: '同步配置'),
-          IconButton(onPressed: widget.onSync, icon: const Icon(Icons.sync), tooltip: '同步'),
-          IconButton(onPressed: widget.onLock, icon: const Icon(Icons.lock), tooltip: '锁定'),
+          IconButton(
+            onPressed: widget.onOpenSettings,
+            icon: const Icon(Icons.tune),
+            tooltip: '设置',
+          ),
+          IconButton(
+            onPressed: widget.onLock,
+            icon: const Icon(Icons.lock_outline),
+            tooltip: '锁定',
+          ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          final entry = await Navigator.push<PasswordEntry>(
-            context,
-            MaterialPageRoute(builder: (_) => const EntryEditPage()),
-          );
-          if (entry == null) {
-            return;
-          }
-          await widget.onSaveEntries([...widget.entries, entry]);
-        },
-        child: const Icon(Icons.add),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: widget.onCreateEntry,
+        label: const Text('新增'),
+        icon: const Icon(Icons.add),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            TextField(
-              controller: _searchController,
-              decoration: const InputDecoration(labelText: '搜索（应用名/用户名）'),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Text('同步状态: '),
-                Expanded(child: Text(widget.syncMessage, maxLines: 2, overflow: TextOverflow.ellipsis)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView.builder(
-                itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final entry = filtered[index];
-                  return Card(
-                    child: ListTile(
-                      title: Text(entry.appName),
-                      subtitle: Text(entry.username),
-                      onTap: () async {
-                        final result = await Navigator.push<EntryActionResult>(
-                          context,
-                          MaterialPageRoute(builder: (_) => EntryDetailPage(entry: entry)),
-                        );
-                        if (result == null) {
-                          return;
-                        }
-                        if (result.deleted) {
-                          await widget.onSaveEntries(widget.entries.where((e) => e.id != entry.id).toList());
-                          return;
-                        }
-                        if (result.updatedEntry != null) {
-                          final next = widget.entries.map((e) => e.id == entry.id ? result.updatedEntry! : e).toList();
-                          await widget.onSaveEntries(next);
-                        }
-                      },
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 20,
+                      offset: Offset(0, 10),
                     ),
-                  );
-                },
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        labelText: '搜索应用名、用户名或备注',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '同步状态',
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.syncStatus.message,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: statusColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        FilledButton.tonalIcon(
+                          onPressed:
+                              widget.busy ||
+                                  widget.syncStatus.type ==
+                                      SyncStatusType.inProgress
+                              ? null
+                              : () async {
+                                  await widget.onSync();
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(widget.syncStatus.message),
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.sync),
+                          label: Text(
+                            widget.syncStatus.type == SyncStatusType.inProgress
+                                ? '同步中'
+                                : '同步',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Expanded(
+                child: filteredEntries.isEmpty
+                    ? Center(
+                        child: Text(
+                          widget.entries.isEmpty ? '还没有任何密码条目' : '没有匹配的搜索结果',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: filteredEntries.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final entry = filteredEntries[index];
+                          return Material(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                            child: ListTile(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 10,
+                              ),
+                              title: Text(
+                                entry.appName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(entry.username),
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => widget.onOpenEntry(entry),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

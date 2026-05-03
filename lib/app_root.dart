@@ -1,233 +1,129 @@
 import 'package:flutter/material.dart';
 
+import 'controllers/app_controller.dart';
 import 'models/password_entry.dart';
-import 'models/vault_data.dart';
+import 'pages/entry_detail_page.dart';
+import 'pages/entry_edit_page.dart';
 import 'pages/home_page.dart';
-import 'pages/setup_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/setup_page.dart';
 import 'pages/unlock_page.dart';
-import 'services/git_sync_service.dart';
-import 'services/vault_service.dart';
 
 class AppRoot extends StatefulWidget {
-  const AppRoot({super.key});
+  const AppRoot({super.key, this.controller});
+
+  final AppController? controller;
 
   @override
   State<AppRoot> createState() => _AppRootState();
 }
 
 class _AppRootState extends State<AppRoot> {
-  final VaultService _vaultService = VaultService();
-  final GitSyncService _gitSyncService = GitSyncService();
-
-  bool _loading = true;
-  bool _needsSetup = false;
-  List<PasswordEntry> _entries = [];
-  String _syncMessage = '未同步';
+  late final AppController _controller;
 
   @override
   void initState() {
     super.initState();
-    _init();
+    _controller = widget.controller ?? AppController();
+    _controller.initialize();
   }
 
-  Future<void> _init() async {
-    await _vaultService.init();
-    final hasVault = await _vaultService.vaultExists();
-    setState(() {
-      _needsSetup = !hasVault;
-      _loading = false;
-    });
+  @override
+  void dispose() {
+    if (widget.controller == null) {
+      _controller.dispose();
+    }
+    super.dispose();
   }
 
-  Future<void> _setup(String masterPassword, String repoPath, String privateKey, String publicKey) async {
-    if (_gitSyncService.isSshRepoAddress(repoPath) && privateKey.isNotEmpty && publicKey.isNotEmpty) {
-      await _gitSyncService.saveSshKeysForRepo(
-        repoAddress: repoPath,
-        privateKey: privateKey,
-        publicKey: publicKey,
-      );
-    }
-    final validate = await _gitSyncService.validateRepoWithMessage(repoPath);
-    if (!validate.valid) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(validate.error ?? '无效 Git 仓库路径')));
-      return;
-    }
-    await _gitSyncService.setRepoPath(repoPath);
-    await _vaultService.createVault(masterPassword);
-    final data = await _vaultService.unlock(masterPassword);
-    setState(() {
-      _needsSetup = false;
-      _entries = data.entries;
-    });
-  }
-
-  Future<SshPrepareResult?> _prepareSshKey(String repoPath) async {
-    if (!_gitSyncService.isSshRepoAddress(repoPath)) {
-      return null;
-    }
-    final result = await _gitSyncService.prepareSshKeyForRepo(repoPath);
-    if (result == null) {
-      return null;
-    }
-    return SshPrepareResult(
-      publicKey: result.publicKey,
-      generatedNow: result.generatedNow,
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        switch (_controller.stage) {
+          case AppStage.loading:
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          case AppStage.setup:
+            return SetupPage(
+              busy: _controller.busy,
+              onSubmit: _controller.createVault,
+            );
+          case AppStage.locked:
+            return UnlockPage(
+              busy: _controller.busy,
+              onSubmit: _controller.unlock,
+              onResetAllData: _controller.resetAllData,
+            );
+          case AppStage.unlocked:
+            return HomePage(
+              entries: _controller.entries,
+              busy: _controller.busy,
+              syncStatus: _controller.syncStatus,
+              onLock: _controller.lock,
+              onSync: _controller.sync,
+              onOpenSettings: _openSettings,
+              onCreateEntry: () => _openEditor(),
+              onOpenEntry: _openEntry,
+            );
+        }
+      },
     );
   }
 
-  Future<void> _unlock(String masterPassword) async {
-    final data = await _vaultService.unlock(masterPassword);
-    setState(() {
-      _entries = data.entries;
-    });
-  }
-
-  Future<void> _resetAllData() async {
-    if (await _vaultService.vaultFile.exists()) {
-      await _vaultService.vaultFile.delete();
-    }
-    await _gitSyncService.clearRepoPath();
-    await _gitSyncService.clearGeneratedKeysAndLocalRepos();
-    _vaultService.lock();
-    setState(() {
-      _needsSetup = true;
-      _entries = [];
-      _syncMessage = '未同步';
-    });
-  }
-
-  Future<void> _saveEntries(List<PasswordEntry> entries) async {
-    final data = VaultData(
-      version: 1,
-      entries: entries,
-      lastModifiedAt: DateTime.now().toUtc().toIso8601String(),
-      deviceId: _vaultService.deviceId,
-    );
-    await _vaultService.save(data);
-    setState(() {
-      _entries = entries;
-    });
-  }
-
-  void _lock() {
-    _vaultService.lock();
-    setState(() {
-      _entries = [];
-    });
-  }
-
-  Future<void> _configureRepo() async {
-    final currentRepoPath = await _gitSyncService.getRepoPath() ?? '';
-    if (!mounted) {
-      return;
-    }
-    await Navigator.push<void>(
-      context,
+  Future<void> _openEntry(PasswordEntry entry) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => SettingsPage(
-          initialRepoPath: currentRepoPath,
-          onSaveRepoPath: _saveRepoPathFromSettings,
-          onPrepareSshKey: _prepareSshKeyFromSettings,
-          onChangeMasterPassword: _changeMasterPasswordFromSettings,
+        builder: (_) => EntryDetailPage(
+          entry: entry,
+          onEdit: () => _openEditor(existing: entry),
+          onDelete: () => _controller.deleteEntry(entry.id),
         ),
       ),
     );
   }
 
-  Future<void> _saveRepoPathFromSettings(String repoPath) async {
-    final validate = await _gitSyncService.validateRepoWithMessage(repoPath);
-    if (!validate.valid) {
-      throw Exception(validate.error ?? '无效 Git 仓库路径');
-    }
-    await _gitSyncService.setRepoPath(repoPath);
-  }
-
-  Future<String?> _prepareSshKeyFromSettings(String repoPath) async {
-    final prepared = await _gitSyncService.prepareSshKeyForRepo(repoPath);
-    return prepared?.publicKey;
-  }
-
-  Future<void> _changeMasterPasswordFromSettings(String newMasterPassword) async {
-    if (_vaultService.masterPassword == null) {
-      throw Exception('当前未解锁');
-    }
-    final currentData = await _vaultService.unlock(_vaultService.masterPassword!);
-    await _vaultService.changeMasterPassword(newMasterPassword, currentData);
-  }
-
-  Future<void> _sync() async {
-    if (_vaultService.masterPassword == null) {
-      return;
-    }
-    setState(() {
-      _syncMessage = '同步中...';
-    });
-
-    final result = await _gitSyncService.sync(
-      localVaultFile: _vaultService.vaultFile,
-      onConflict: (repoPath, vaultRelativePath) async {
-        if (!mounted) {
-          return ConflictChoice.cancel;
-        }
-        final choice = await showDialog<ConflictChoice>(
-          context: context,
-          builder: (context) {
-            return AlertDialog(
-              title: const Text('检测到冲突'),
-              content: Text('文件冲突：$vaultRelativePath\n请选择处理方式。'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(context, ConflictChoice.cancel), child: const Text('取消')),
-                TextButton(onPressed: () => Navigator.pop(context, ConflictChoice.keepLocal), child: const Text('保留本地')),
-                TextButton(onPressed: () => Navigator.pop(context, ConflictChoice.useRemote), child: const Text('采用远端')),
-              ],
-            );
-          },
-        );
-        return choice ?? ConflictChoice.cancel;
-      },
+  Future<void> _openEditor({PasswordEntry? existing}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EntryEditPage(
+          original: existing,
+          onSave:
+              ({
+                required appName,
+                required username,
+                required password,
+                required note,
+              }) {
+                return _controller.saveEntry(
+                  existing: existing,
+                  appName: appName,
+                  username: username,
+                  password: password,
+                  note: note,
+                );
+              },
+        ),
+      ),
     );
-
-    if (result.success) {
-      setState(() {
-        _syncMessage = '同步成功 ${DateTime.now()}';
-      });
-    } else {
-      setState(() {
-        _syncMessage = '同步失败: ${result.message}';
-      });
-    }
-
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_syncMessage)));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
-    if (_needsSetup) {
-      return SetupPage(onSubmit: _setup, onPrepareSshKey: _prepareSshKey);
-    }
-
-    if (_vaultService.masterPassword == null) {
-      return UnlockPage(onSubmit: _unlock, onResetAllData: _resetAllData);
-    }
-
-    return HomePage(
-      entries: _entries,
-      syncMessage: _syncMessage,
-      onSaveEntries: _saveEntries,
-      onLock: _lock,
-      onConfigureRepo: _configureRepo,
-      onSync: _sync,
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(
+          busy: _controller.busy,
+          initialRemoteUrl: _controller.remoteUrl,
+          syncStatus: _controller.syncStatus,
+          onSaveRemoteUrl: _controller.saveRemoteUrl,
+          onPrepareSshKey: _controller.prepareSshPublicKey,
+          onChangeMasterPassword: _controller.changeMasterPassword,
+          onLock: _controller.lock,
+          onResetAllData: _controller.resetAllData,
+        ),
+      ),
     );
   }
 }

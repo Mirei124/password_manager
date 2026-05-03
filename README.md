@@ -1,17 +1,28 @@
-# password_manager
+# Password Manager
 
-A new Flutter project.
+一个移动优先的离线密码管理器。
 
-## Getting Started
+## 当前版本能力
+- 主密码初始化与解锁
+- 本地单文件加密存储
+- 密码条目新增、编辑、删除、搜索、复制
+- 手动锁定与重置本地数据
+- Git 远端 URL 配置
+- 应用内 SSH 公钥生成与展示
+- 手动同步状态展示
 
-This project is a starting point for a Flutter application.
+## 文档
+- [新版需求文档](docs/需求文档.md)
+- [当前实现整理](docs/当前实现整理.md)
+- [重写任务清单](docs/实现任务清单.md)
 
-A few resources to get you started if this is your first Flutter project:
+## 开发
+```bash
+flutter test
+flutter analyze
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## 说明
+- 新版本不兼容旧 `vault.enc`。
+- 同步仅支持远端 URL，不支持本地仓库路径模式。
+- 默认测试集不依赖外部仓库或环境变量。

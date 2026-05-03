@@ -1,36 +1,53 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/sync_status.dart';
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
-    required this.initialRepoPath,
-    required this.onSaveRepoPath,
+    required this.busy,
+    required this.initialRemoteUrl,
+    required this.syncStatus,
+    required this.onSaveRemoteUrl,
     required this.onPrepareSshKey,
     required this.onChangeMasterPassword,
+    required this.onLock,
+    required this.onResetAllData,
   });
 
-  final String initialRepoPath;
-  final Future<void> Function(String repoPath) onSaveRepoPath;
-  final Future<String?> Function(String repoPath) onPrepareSshKey;
-  final Future<void> Function(String newMasterPassword) onChangeMasterPassword;
+  final bool busy;
+  final String initialRemoteUrl;
+  final SyncStatus syncStatus;
+  final Future<void> Function(String value) onSaveRemoteUrl;
+  final Future<String?> Function(String value) onPrepareSshKey;
+  final Future<void> Function(String value) onChangeMasterPassword;
+  final VoidCallback onLock;
+  final Future<void> Function() onResetAllData;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late final TextEditingController _repoPathController;
-  final TextEditingController _masterPasswordController = TextEditingController();
-
-  bool _savingRepo = false;
-  bool _changingMasterPassword = false;
+  late final TextEditingController _remoteUrlController;
+  final TextEditingController _masterPasswordController =
+      TextEditingController();
+  bool _savingRemote = false;
+  bool _updatingPassword = false;
   bool _preparingSsh = false;
 
   @override
   void initState() {
     super.initState();
-    _repoPathController = TextEditingController(text: widget.initialRepoPath);
+    _remoteUrlController = TextEditingController(text: widget.initialRemoteUrl);
+  }
+
+  @override
+  void dispose() {
+    _remoteUrlController.dispose();
+    _masterPasswordController.dispose();
+    super.dispose();
   }
 
   @override
@@ -40,128 +57,248 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('主密码设置'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _masterPasswordController,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: '新主密码'),
+          _Section(
+            title: '主密码',
+            child: Column(
+              children: [
+                TextField(
+                  controller: _masterPasswordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: '新主密码'),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonal(
+                    onPressed: _updatingPassword
+                        ? null
+                        : () async {
+                            setState(() {
+                              _updatingPassword = true;
+                            });
+                            try {
+                              await widget.onChangeMasterPassword(
+                                _masterPasswordController.text,
+                              );
+                              if (!context.mounted) {
+                                return;
+                              }
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('主密码已更新')),
+                              );
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$error')),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() {
+                                  _updatingPassword = false;
+                                });
+                              }
+                            }
+                          },
+                    child: Text(_updatingPassword ? '更新中...' : '更新主密码'),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: _changingMasterPassword
-                ? null
-                : () async {
-                    setState(() {
-                      _changingMasterPassword = true;
-                    });
-                    try {
-                      if (_masterPasswordController.text.isEmpty) {
-                        throw Exception('主密码不能为空');
-                      }
-                      await widget.onChangeMasterPassword(_masterPasswordController.text);
-                      if (!context.mounted) {
-                        return;
-                      }
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('主密码已更新')));
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-                      }
-                    } finally {
-                      if (mounted) {
+          _Section(
+            title: '同步仓库',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _remoteUrlController,
+                  decoration: const InputDecoration(
+                    labelText: '远端仓库 URL',
+                    hintText: 'https:// 或 git@host:path.git',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text('当前状态：${widget.syncStatus.message}'),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonal(
+                    onPressed: _savingRemote || widget.busy
+                        ? null
+                        : () async {
+                            setState(() {
+                              _savingRemote = true;
+                            });
+                            try {
+                              await widget.onSaveRemoteUrl(
+                                _remoteUrlController.text,
+                              );
+                              if (!context.mounted) {
+                                return;
+                              }
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('远端仓库地址已保存')),
+                              );
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$error')),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() {
+                                  _savingRemote = false;
+                                });
+                              }
+                            }
+                          },
+                    child: Text(_savingRemote ? '保存中...' : '保存远端地址'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _Section(
+            title: 'SSH 公钥',
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: _preparingSsh
+                    ? null
+                    : () async {
                         setState(() {
-                          _changingMasterPassword = false;
+                          _preparingSsh = true;
                         });
-                      }
-                    }
-                  },
-            child: const Text('更新主密码'),
-          ),
-          const SizedBox(height: 24),
-          const Text('仓库地址设置'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _repoPathController,
-            decoration: const InputDecoration(labelText: '仓库地址（http/ssh）或本地路径'),
-          ),
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: _savingRepo
-                ? null
-                : () async {
-                    setState(() {
-                      _savingRepo = true;
-                    });
-                    try {
-                      await widget.onSaveRepoPath(_repoPathController.text.trim());
-                      if (!context.mounted) {
-                        return;
-                      }
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('仓库地址已保存')));
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-                      }
-                    } finally {
-                      if (mounted) {
-                        setState(() {
-                          _savingRepo = false;
-                        });
-                      }
-                    }
-                  },
-            child: const Text('保存仓库地址'),
-          ),
-          const SizedBox(height: 24),
-          const Text('SSH 密钥'),
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: _preparingSsh
-                ? null
-                : () async {
-                    setState(() {
-                      _preparingSsh = true;
-                    });
-                    try {
-                      final publicKey = await widget.onPrepareSshKey(_repoPathController.text.trim());
-                      if (!context.mounted) {
-                        return;
-                      }
-                      if (publicKey == null) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('当前仓库地址不是 SSH 协议')));
-                        return;
-                      }
-                      await showDialog<void>(
-                        context: context,
-                        builder: (context) {
-                          return AlertDialog(
-                            title: const Text('SSH 公钥'),
-                            content: SingleChildScrollView(child: SelectableText(publicKey)),
-                            actions: [
-                              TextButton(
-                                onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: publicKey));
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('公钥已复制')));
-                                },
-                                child: const Text('复制公钥'),
-                              ),
-                              TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
-                            ],
+                        try {
+                          final publicKey = await widget.onPrepareSshKey(
+                            _remoteUrlController.text.trim(),
                           );
-                        },
+                          if (!context.mounted) {
+                            return;
+                          }
+                          if (publicKey == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('当前远端地址不是 SSH 仓库')),
+                            );
+                            return;
+                          }
+                          await showDialog<void>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('SSH 公钥'),
+                              content: SingleChildScrollView(
+                                child: SelectableText(publicKey),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: publicKey),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('公钥已复制')),
+                                    );
+                                  },
+                                  child: const Text('复制公钥'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('关闭'),
+                                ),
+                              ],
+                            ),
+                          );
+                        } finally {
+                          if (mounted) {
+                            setState(() {
+                              _preparingSsh = false;
+                            });
+                          }
+                        }
+                      },
+                child: Text(_preparingSsh ? '准备中...' : '生成或查看 SSH 公钥'),
+              ),
+            ),
+          ),
+          _Section(
+            title: '会话与数据',
+            child: Column(
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () {
+                      widget.onLock();
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text('立即锁定'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('确认重置'),
+                          content: const Text(
+                            '该操作会删除本地密码库、同步配置和 SSH 密钥，且不可恢复。',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('取消'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('确认删除'),
+                            ),
+                          ],
+                        ),
                       );
-                    } finally {
-                      if (mounted) {
-                        setState(() {
-                          _preparingSsh = false;
-                        });
+                      if (confirmed == true) {
+                        await widget.onResetAllData();
+                        if (context.mounted) {
+                          Navigator.of(context).pop();
+                        }
                       }
-                    }
-                  },
-            child: const Text('生成/查看 SSH 公钥'),
+                    },
+                    child: const Text('重置本地数据'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
       ),
     );
   }

@@ -17,15 +17,45 @@ class PasswordEntry {
   final String createdAt;
   final String updatedAt;
 
+  PasswordEntry copyWith({
+    String? id,
+    String? appName,
+    String? username,
+    String? password,
+    String? note,
+    String? createdAt,
+    String? updatedAt,
+  }) {
+    return PasswordEntry(
+      id: id ?? this.id,
+      appName: appName ?? this.appName,
+      username: username ?? this.username,
+      password: password ?? this.password,
+      note: note ?? this.note,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  bool matches(String keyword) {
+    final normalized = keyword.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return true;
+    }
+    return appName.toLowerCase().contains(normalized) ||
+        username.toLowerCase().contains(normalized) ||
+        note.toLowerCase().contains(normalized);
+  }
+
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'appName': appName,
-        'username': username,
-        'password': password,
-        'note': note,
-        'createdAt': createdAt,
-        'updatedAt': updatedAt,
-      };
+    'id': id,
+    'appName': appName,
+    'username': username,
+    'password': password,
+    'note': note,
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+  };
 
   static PasswordEntry fromJson(Map<String, dynamic> json) {
     return PasswordEntry(
