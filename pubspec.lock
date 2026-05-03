@@ -217,12 +217,11 @@ packages:
     source: hosted
     version: "0.4.0"
   git2dart_binaries:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: git2dart_binaries
-      sha256: "1184ebe1e357142e0656e6cb0d3b58a7b3bf6b84d40eb34afa9734542a6c2849"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/git2dart_binaries"
+      relative: true
+    source: path
     version: "1.10.3"
   glob:
     dependency: transitive

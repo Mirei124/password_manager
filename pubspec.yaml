@@ -19,6 +19,10 @@ dependencies:
   pointycastle: ^4.0.0
   dynamic_color: ^1.8.1
 
+dependency_overrides:
+  git2dart_binaries:
+    path: third_party/git2dart_binaries
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
