@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/password_entry.dart';
 import '../models/sync_status.dart';
@@ -233,7 +234,17 @@ class _HomePageState extends State<HomePage> {
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(entry.username),
                               ),
-                              trailing: const Icon(Icons.chevron_right),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    onPressed: () => _copyPassword(entry.password),
+                                    icon: const Icon(Icons.copy_rounded),
+                                    tooltip: '复制密码',
+                                  ),
+                                  const Icon(Icons.chevron_right),
+                                ],
+                              ),
                               onTap: () => widget.onOpenEntry(entry),
                             ),
                           );
@@ -256,5 +267,12 @@ class _HomePageState extends State<HomePage> {
           (a, b) => a.appName.toLowerCase().compareTo(b.appName.toLowerCase()),
         );
     }
+  }
+
+  void _copyPassword(String password) {
+    Clipboard.setData(ClipboardData(text: password));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('密码已复制')));
   }
 }
