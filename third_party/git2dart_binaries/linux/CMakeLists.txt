@@ -24,6 +24,11 @@ add_library(${PLUGIN_NAME} SHARED
 # full control over build settings.
 apply_standard_settings(${PLUGIN_NAME})
 
+# Keep symbols and disable optimization in Debug so native crashes can be
+# inspected with gdb.
+# target_compile_options(${PLUGIN_NAME} PRIVATE "$<$<CONFIG:Debug>:-O0;-g3>")
+# target_link_options(${PLUGIN_NAME} PRIVATE "$<$<CONFIG:Debug>:-g3>")
+
 # Symbols are hidden by default to reduce the chance of accidental conflicts
 # between plugins. This should not be removed; any symbols that should be
 # exported should be explicitly exported with the FLUTTER_PLUGIN_EXPORT macro.
@@ -42,6 +47,6 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GTK)
 # This list could contain prebuilt libraries, or libraries created by an
 # external build triggered from this build file.
 set(git2dart_binaries_bundled_libraries
-  "${CMAKE_CURRENT_SOURCE_DIR}/libgit2-1.6.2.so"
+  "${CMAKE_CURRENT_SOURCE_DIR}/libgit2.so"
   PARENT_SCOPE
 )
