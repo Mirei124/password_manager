@@ -22,6 +22,22 @@ flutter test
 flutter analyze
 ```
 
+## Linux 构建临时修复
+- 当前 `git2dart_binaries 1.10.3` 的 Linux 插件包存在文件名不一致问题：CMake 期望 `libgit2-1.6.2.so`，但包内实际只有 `libgit2.so`。
+- 如果 `flutter build linux` 失败并出现 `file INSTALL cannot find ... libgit2-1.6.2.so`，先执行下面的临时修复：
+
+```bash
+cd ~/.pub-cache/hosted/pub.flutter-io.cn/git2dart_binaries-1.10.3/linux
+ln -s libgit2.so libgit2-1.6.2.so
+
+cd password_manager
+flutter clean
+flutter pub get
+flutter build linux
+```
+
+- 这是本机级临时修复。更换机器、清理 pub cache 或 CI 环境后需要重新处理。
+
 ## 说明
 - 新版本不兼容旧 `vault.enc`。
 - 同步仅支持远端 URL，不支持本地仓库路径模式。
