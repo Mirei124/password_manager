@@ -4,6 +4,8 @@ import '../models/password_entry.dart';
 import '../models/sync_status.dart';
 import '../services/git_sync_service.dart';
 
+enum _EntrySortMode { createdAtDesc, appNameAsc }
+
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -36,6 +38,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final TextEditingController _searchController = TextEditingController();
+  _EntrySortMode _sortMode = _EntrySortMode.createdAtDesc;
 
   @override
   void dispose() {
@@ -48,6 +51,7 @@ class _HomePageState extends State<HomePage> {
     final filteredEntries = widget.entries
         .where((entry) => entry.matches(_searchController.text))
         .toList();
+    _sortEntries(filteredEntries);
     final statusColor = switch (widget.syncStatus.type) {
       SyncStatusType.success => Colors.green.shade700,
       SyncStatusType.failure => Colors.red.shade700,
@@ -176,6 +180,34 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               const SizedBox(height: 16),
+              Row(
+                children: [
+                  Text('排序', style: Theme.of(context).textTheme.labelLarge),
+                  const SizedBox(width: 12),
+                  DropdownButton<_EntrySortMode>(
+                    value: _sortMode,
+                    onChanged: (value) {
+                      if (value == null) {
+                        return;
+                      }
+                      setState(() {
+                        _sortMode = value;
+                      });
+                    },
+                    items: const [
+                      DropdownMenuItem(
+                        value: _EntrySortMode.createdAtDesc,
+                        child: Text('按添加时间'),
+                      ),
+                      DropdownMenuItem(
+                        value: _EntrySortMode.appNameAsc,
+                        child: Text('按应用名'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Expanded(
                 child: filteredEntries.isEmpty
                     ? Center(
@@ -223,5 +255,16 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+  }
+
+  void _sortEntries(List<PasswordEntry> entries) {
+    switch (_sortMode) {
+      case _EntrySortMode.createdAtDesc:
+        entries.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      case _EntrySortMode.appNameAsc:
+        entries.sort(
+          (a, b) => a.appName.toLowerCase().compareTo(b.appName.toLowerCase()),
+        );
+    }
   }
 }
