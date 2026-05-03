@@ -62,6 +62,9 @@ class _AppRootState extends State<AppRoot> {
               entries: _controller.entries,
               busy: _controller.busy,
               syncStatus: _controller.syncStatus,
+              syncEnvironment: _controller.syncEnvironment,
+              isSyncSupportedOnCurrentPlatform:
+                  _controller.isSyncSupportedOnCurrentPlatform,
               onLock: _controller.lock,
               onSync: _controller.sync,
               onOpenSettings: _openSettings,
@@ -117,6 +120,9 @@ class _AppRootState extends State<AppRoot> {
           busy: _controller.busy,
           initialRemoteUrl: _controller.remoteUrl,
           syncStatus: _controller.syncStatus,
+          syncEnvironment: _controller.syncEnvironment,
+          isSyncSupportedOnCurrentPlatform:
+              _controller.isSyncSupportedOnCurrentPlatform,
           onSaveRemoteUrl: _controller.saveRemoteUrl,
           onPrepareSshKey: _controller.prepareSshPublicKey,
           onChangeMasterPassword: _controller.changeMasterPassword,

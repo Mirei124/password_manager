@@ -15,7 +15,7 @@ void main() {
     final result = await service.sync(localVaultFile: tempFile);
 
     expect(result.success, false);
-    expect(result.message, contains('未配置远端仓库地址'));
+    expect(result.failureType, isNot(SyncFailureType.none));
   });
 
   test('validateRemoteUrl rejects non-remote values', () async {
@@ -23,22 +23,26 @@ void main() {
     final service = GitSyncService();
 
     expect(service.validateRemoteUrl(''), '远端仓库地址不能为空');
-    expect(service.validateRemoteUrl('/tmp/repo'), '仅支持 http/https/ssh 远端仓库地址');
-    expect(service.validateRemoteUrl('https://example.com/repo.git'), isNull);
-    expect(service.validateRemoteUrl('git@example.com:user/repo.git'), isNull);
+    if (service.isSyncSupportedOnCurrentPlatform) {
+      expect(service.validateRemoteUrl('/tmp/repo'), '仅支持 http/https/ssh 远端仓库地址');
+      expect(service.validateRemoteUrl('https://example.com/repo.git'), isNull);
+      expect(service.validateRemoteUrl('git@example.com:user/repo.git'), isNull);
+    }
   });
 
-  test('setRemoteUrl stores normalized ssh url', () async {
+  test('setRemoteUrl stores normalized ssh url on supported platforms', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final sandbox = await _createSandbox('pm_set_remote');
     final service = GitSyncService(storageRootOverride: sandbox);
 
+    if (!service.isSyncSupportedOnCurrentPlatform) {
+      expect(service.validateRemoteUrl('ssh://git@example.com/home/repo.git'), isNotNull);
+      return;
+    }
+
     await service.setRemoteUrl('ssh://git@example.com/home/repo.git');
 
-    expect(
-      await service.getRemoteUrl(),
-      'ssh://git@example.com:22/home/repo.git',
-    );
+    expect(await service.getRemoteUrl(), 'ssh://git@example.com:22/home/repo.git');
   });
 
   test('prepareSshKeyForRepo generates and reuses one key pair', () async {
@@ -46,12 +50,14 @@ void main() {
     final sandbox = await _createSandbox('pm_prepare_ssh_key');
     final service = GitSyncService(storageRootOverride: sandbox);
 
-    final first = await service.prepareSshKeyForRepo(
-      'git@example.com:user/repo.git',
-    );
-    final second = await service.prepareSshKeyForRepo(
-      'ssh://git@example.com/home/another.git',
-    );
+    final first = await service.prepareSshKeyForRepo('git@example.com:user/repo.git');
+    final second = await service.prepareSshKeyForRepo('ssh://git@example.com/home/another.git');
+
+    if (!service.isSyncSupportedOnCurrentPlatform) {
+      expect(first, isNull);
+      expect(second, isNull);
+      return;
+    }
 
     expect(first, isNotNull);
     expect(second, isNotNull);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/password_entry.dart';
 import '../models/sync_status.dart';
+import '../services/git_sync_service.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -9,6 +10,8 @@ class HomePage extends StatefulWidget {
     required this.entries,
     required this.busy,
     required this.syncStatus,
+    required this.syncEnvironment,
+    required this.isSyncSupportedOnCurrentPlatform,
     required this.onLock,
     required this.onSync,
     required this.onOpenSettings,
@@ -19,6 +22,8 @@ class HomePage extends StatefulWidget {
   final List<PasswordEntry> entries;
   final bool busy;
   final SyncStatus syncStatus;
+  final SyncEnvironment syncEnvironment;
+  final bool isSyncSupportedOnCurrentPlatform;
   final VoidCallback onLock;
   final Future<void> Function() onSync;
   final Future<void> Function() onOpenSettings;
@@ -49,6 +54,10 @@ class _HomePageState extends State<HomePage> {
       SyncStatusType.inProgress => Colors.orange.shade700,
       SyncStatusType.idle => Theme.of(context).colorScheme.primary,
     };
+    final syncDisabled =
+        widget.busy ||
+        widget.syncStatus.type == SyncStatusType.inProgress ||
+        !widget.syncEnvironment.ready;
 
     return Scaffold(
       appBar: AppBar(
@@ -112,7 +121,9 @@ class _HomePageState extends State<HomePage> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                widget.syncStatus.message,
+                                widget.syncEnvironment.ready
+                                    ? widget.syncStatus.message
+                                    : widget.syncEnvironment.message,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -125,10 +136,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                         const SizedBox(width: 12),
                         FilledButton.tonalIcon(
-                          onPressed:
-                              widget.busy ||
-                                  widget.syncStatus.type ==
-                                      SyncStatusType.inProgress
+                          onPressed: syncDisabled
                               ? null
                               : () async {
                                   await widget.onSync();
@@ -143,13 +151,27 @@ class _HomePageState extends State<HomePage> {
                                 },
                           icon: const Icon(Icons.sync),
                           label: Text(
-                            widget.syncStatus.type == SyncStatusType.inProgress
-                                ? '同步中'
-                                : '同步',
+                            widget.syncEnvironment.ready
+                                ? (widget.syncStatus.type ==
+                                          SyncStatusType.inProgress
+                                      ? '同步中'
+                                      : '同步')
+                                : '不可用',
                           ),
                         ),
                       ],
                     ),
+                    if (!widget.isSyncSupportedOnCurrentPlatform ||
+                        !widget.syncEnvironment.ready) ...[
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          widget.syncEnvironment.message,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

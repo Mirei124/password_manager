@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/sync_status.dart';
+import '../services/git_sync_service.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -9,6 +10,8 @@ class SettingsPage extends StatefulWidget {
     required this.busy,
     required this.initialRemoteUrl,
     required this.syncStatus,
+    required this.syncEnvironment,
+    required this.isSyncSupportedOnCurrentPlatform,
     required this.onSaveRemoteUrl,
     required this.onPrepareSshKey,
     required this.onChangeMasterPassword,
@@ -19,6 +22,8 @@ class SettingsPage extends StatefulWidget {
   final bool busy;
   final String initialRemoteUrl;
   final SyncStatus syncStatus;
+  final SyncEnvironment syncEnvironment;
+  final bool isSyncSupportedOnCurrentPlatform;
   final Future<void> Function(String value) onSaveRemoteUrl;
   final Future<String?> Function(String value) onPrepareSshKey;
   final Future<void> Function(String value) onChangeMasterPassword;
@@ -52,6 +57,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final syncConfigEnabled =
+        widget.isSyncSupportedOnCurrentPlatform && widget.syncEnvironment.ready;
+
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
@@ -113,6 +121,7 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 TextField(
                   controller: _remoteUrlController,
+                  enabled: syncConfigEnabled && !_savingRemote && !widget.busy,
                   decoration: const InputDecoration(
                     labelText: '远端仓库 URL',
                     hintText: 'https:// 或 git@host:path.git',
@@ -120,11 +129,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 12),
                 Text('当前状态：${widget.syncStatus.message}'),
+                const SizedBox(height: 8),
+                Text(
+                  widget.syncEnvironment.message,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonal(
-                    onPressed: _savingRemote || widget.busy
+                    onPressed: !syncConfigEnabled || _savingRemote || widget.busy
                         ? null
                         : () async {
                             setState(() {
@@ -165,7 +179,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: SizedBox(
               width: double.infinity,
               child: OutlinedButton(
-                onPressed: _preparingSsh
+                onPressed: !syncConfigEnabled || _preparingSsh
                     ? null
                     : () async {
                         setState(() {
