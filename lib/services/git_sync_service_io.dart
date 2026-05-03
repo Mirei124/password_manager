@@ -172,7 +172,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
 
       try {
         remote.fetch(callbacks: callbacks);
-        await _fastForwardToRemoteHead(repo);
+        await _fastForwardToRemoteHead(repo, callbacks);
       } on Git2DartError catch (error) {
         return SyncResult(
           success: false,
@@ -254,8 +254,14 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     return Remote.lookup(repo: repo, name: _remoteName);
   }
 
-  Future<void> _fastForwardToRemoteHead(Repository repo) async {
-    final refs = Remote.lookup(repo: repo, name: _remoteName).ls();
+  Future<void> _fastForwardToRemoteHead(
+    Repository repo,
+    Callbacks callbacks,
+  ) async {
+    final refs = Remote.lookup(
+      repo: repo,
+      name: _remoteName,
+    ).ls(callbacks: callbacks);
     final headRef = refs.cast<RemoteReference?>().firstWhere(
       (ref) => ref?.name == 'HEAD' || ref?.name == 'refs/heads/main',
       orElse: () => null,
