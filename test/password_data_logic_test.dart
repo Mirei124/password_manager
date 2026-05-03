@@ -31,6 +31,7 @@ void main() {
     expect(decoded.version, 2);
     expect(decoded.entries.single.appName, 'GitHub');
     expect(decoded.deviceId, 'device-1');
+    expect(decoded.entries.single.deletedAt, isNull);
   });
 
   test('mergeByIdentity keeps distinct accounts in the same app', () {
@@ -102,5 +103,95 @@ void main() {
     );
     expect(merged.entries.last.appName, 'Gmail');
     expect(merged.deviceId, 'merged-device');
+  });
+
+  test('mergeByIdentity keeps newer tombstone over older remote update', () {
+    final local = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'local-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'local-pass',
+          note: '',
+          createdAt: '2026-05-03T10:00:00.000Z',
+          updatedAt: '2026-05-03T12:00:00.000Z',
+          deletedAt: '2026-05-03T12:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T12:00:00.000Z',
+      deviceId: 'local-device',
+    );
+    final remote = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'remote-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'remote-pass',
+          note: '',
+          createdAt: '2026-05-03T09:00:00.000Z',
+          updatedAt: '2026-05-03T11:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T11:00:00.000Z',
+      deviceId: 'remote-device',
+    );
+
+    final merged = VaultData.mergeByIdentity(
+      local: local,
+      remote: remote,
+      deviceId: 'merged-device',
+    );
+
+    expect(merged.entries.single.isDeleted, true);
+    expect(merged.entries.single.deletedAt, '2026-05-03T12:00:00.000Z');
+  });
+
+  test('mergeByIdentity keeps newer remote update over older local tombstone', () {
+    final local = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'local-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'local-pass',
+          note: '',
+          createdAt: '2026-05-03T10:00:00.000Z',
+          updatedAt: '2026-05-03T10:00:00.000Z',
+          deletedAt: '2026-05-03T10:30:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T10:30:00.000Z',
+      deviceId: 'local-device',
+    );
+    final remote = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'remote-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'remote-pass',
+          note: 'remote',
+          createdAt: '2026-05-03T09:00:00.000Z',
+          updatedAt: '2026-05-03T11:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T11:00:00.000Z',
+      deviceId: 'remote-device',
+    );
+
+    final merged = VaultData.mergeByIdentity(
+      local: local,
+      remote: remote,
+      deviceId: 'merged-device',
+    );
+
+    expect(merged.entries.single.isDeleted, false);
+    expect(merged.entries.single.password, 'remote-pass');
   });
 }

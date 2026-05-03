@@ -69,13 +69,14 @@ class VaultData {
     for (final entry in local.entries) {
       final key = entry.mergeKey();
       final existing = mergedEntries[key];
-      if (existing == null || entry.updatedAt.compareTo(existing.updatedAt) >= 0) {
+      if (existing == null ||
+          entry.lastChangedAt.compareTo(existing.lastChangedAt) >= 0) {
         mergedEntries[key] = entry;
       }
     }
 
     final entries = mergedEntries.values.toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      ..sort((a, b) => b.lastChangedAt.compareTo(a.lastChangedAt));
 
     return VaultData(
       version: local.version >= remote.version ? local.version : remote.version,

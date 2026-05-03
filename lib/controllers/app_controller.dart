@@ -41,7 +41,7 @@ class AppController extends ChangeNotifier {
     if (data == null) {
       return const [];
     }
-    final sorted = [...data.entries];
+    final sorted = data.entries.where((entry) => !entry.isDeleted).toList();
     sorted.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return sorted;
   }
@@ -116,6 +116,7 @@ class AppController extends ChangeNotifier {
       note: note.trim(),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
+      deletedAt: null,
     );
 
     final nextEntries = existing == null
@@ -128,8 +129,13 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteEntry(String id) async {
     final currentData = _requireVaultData();
+    final now = DateTime.now().toUtc().toIso8601String();
     final nextEntries = currentData.entries
-        .where((entry) => entry.id != id)
+        .map(
+          (entry) => entry.id == id
+              ? entry.copyWith(updatedAt: now, deletedAt: now)
+              : entry,
+        )
         .toList();
     await _saveEntries(nextEntries);
   }

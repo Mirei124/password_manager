@@ -215,6 +215,169 @@ void main() {
     expect(controller.entries.single.password, 'local-pass');
     expect(controller.entries.single.note, 'local');
   });
+
+  test('sync hides locally deleted entry when tombstone is newer than remote', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('app_controller_sync_local_delete');
+    final vaultService = VaultService(storageRootOverride: sandbox);
+    await vaultService.init();
+    await vaultService.createVault('secret');
+
+    final localData = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'local-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'local-pass',
+          note: 'local',
+          createdAt: '2026-05-03T10:00:00.000Z',
+          updatedAt: '2026-05-03T12:00:00.000Z',
+          deletedAt: '2026-05-03T12:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T12:00:00.000Z',
+      deviceId: vaultService.deviceId,
+    );
+    await vaultService.save(localData);
+
+    final remoteVaultFile = File('${sandbox.path}/remote_local_delete.enc');
+    final remoteData = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'remote-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'remote-pass',
+          note: 'remote',
+          createdAt: '2026-05-03T09:00:00.000Z',
+          updatedAt: '2026-05-03T11:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T11:00:00.000Z',
+      deviceId: 'remote-device',
+    );
+    await _writeEncryptedVaultCopy(
+      vaultService: vaultService,
+      targetFile: remoteVaultFile,
+      data: remoteData,
+    );
+
+    final controller = AppController(
+      vaultService: vaultService,
+      gitSyncService: _FakeGitSyncService(remoteVaultFile: remoteVaultFile),
+    );
+    await controller.unlock('secret');
+
+    await controller.sync();
+
+    expect(controller.entries, isEmpty);
+    final unlocked = await vaultService.unlock('secret');
+    expect(unlocked.entries.single.isDeleted, true);
+  });
+
+  test('sync keeps remote update when it is newer than local tombstone', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('app_controller_sync_remote_wins_delete');
+    final vaultService = VaultService(storageRootOverride: sandbox);
+    await vaultService.init();
+    await vaultService.createVault('secret');
+
+    final localData = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'local-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'local-pass',
+          note: 'local',
+          createdAt: '2026-05-03T10:00:00.000Z',
+          updatedAt: '2026-05-03T10:00:00.000Z',
+          deletedAt: '2026-05-03T10:30:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T10:30:00.000Z',
+      deviceId: vaultService.deviceId,
+    );
+    await vaultService.save(localData);
+
+    final remoteVaultFile = File('${sandbox.path}/remote_remote_wins_delete.enc');
+    final remoteData = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'remote-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'remote-pass',
+          note: 'remote',
+          createdAt: '2026-05-03T09:00:00.000Z',
+          updatedAt: '2026-05-03T11:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T11:00:00.000Z',
+      deviceId: 'remote-device',
+    );
+    await _writeEncryptedVaultCopy(
+      vaultService: vaultService,
+      targetFile: remoteVaultFile,
+      data: remoteData,
+    );
+
+    final controller = AppController(
+      vaultService: vaultService,
+      gitSyncService: _FakeGitSyncService(remoteVaultFile: remoteVaultFile),
+    );
+    await controller.unlock('secret');
+
+    await controller.sync();
+
+    expect(controller.entries.length, 1);
+    expect(controller.entries.single.password, 'remote-pass');
+    expect(controller.entries.single.isDeleted, false);
+  });
+
+  test('deleteEntry writes tombstone instead of removing the record', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final sandbox = await _createSandbox('app_controller_delete_entry_tombstone');
+    final vaultService = VaultService(storageRootOverride: sandbox);
+    await vaultService.init();
+    await vaultService.createVault('secret');
+
+    final localData = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'local-1',
+          appName: 'GitHub',
+          username: 'alice',
+          password: 'local-pass',
+          note: 'local',
+          createdAt: '2026-05-03T10:00:00.000Z',
+          updatedAt: '2026-05-03T10:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T10:00:00.000Z',
+      deviceId: vaultService.deviceId,
+    );
+    await vaultService.save(localData);
+
+    final controller = AppController(
+      vaultService: vaultService,
+      gitSyncService: _FakeGitSyncService(),
+    );
+    await controller.unlock('secret');
+
+    await controller.deleteEntry('local-1');
+
+    expect(controller.entries, isEmpty);
+    final unlocked = await vaultService.unlock('secret');
+    expect(unlocked.entries.single.isDeleted, true);
+    expect(unlocked.entries.single.deletedAt, isNotNull);
+  });
 }
 
 class _FakeGitSyncService extends GitSyncService {
