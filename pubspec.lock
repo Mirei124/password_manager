@@ -154,7 +154,7 @@ packages:
     source: hosted
     version: "1.3.3"
   ffi:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: ffi
       sha256: "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
@@ -211,10 +211,9 @@ packages:
   git2dart:
     dependency: "direct main"
     description:
-      name: git2dart
-      sha256: ed158fa233a17bef2b06e0e8d0082951411475f05e85244e61926829480ee190
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/git2dart"
+      relative: true
+    source: path
     version: "0.4.0"
   git2dart_binaries:
     dependency: "direct overridden"
