@@ -54,4 +54,40 @@ class VaultData {
       deviceId: meta['deviceId'] as String,
     );
   }
+
+  static VaultData mergeByAppName({
+    required VaultData local,
+    required VaultData remote,
+    required String deviceId,
+  }) {
+    final mergedEntries = <String, PasswordEntry>{};
+
+    for (final entry in remote.entries) {
+      mergedEntries[_entryKey(entry)] = entry;
+    }
+
+    for (final entry in local.entries) {
+      final key = _entryKey(entry);
+      final existing = mergedEntries[key];
+      if (existing == null || entry.updatedAt.compareTo(existing.updatedAt) >= 0) {
+        mergedEntries[key] = entry;
+      }
+    }
+
+    final entries = mergedEntries.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+    return VaultData(
+      version: local.version >= remote.version ? local.version : remote.version,
+      entries: entries,
+      lastModifiedAt: local.lastModifiedAt.compareTo(remote.lastModifiedAt) >= 0
+          ? local.lastModifiedAt
+          : remote.lastModifiedAt,
+      deviceId: deviceId,
+    );
+  }
+
+  static String _entryKey(PasswordEntry entry) {
+    return entry.appName.trim().toLowerCase();
+  }
 }

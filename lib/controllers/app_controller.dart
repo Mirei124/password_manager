@@ -169,12 +169,35 @@ class AppController extends ChangeNotifier {
     _syncStatus = SyncStatus.inProgress();
     notifyListeners();
     await _vaultService.save(currentData);
-    final result = await _gitSyncService.sync(
+    final pullResult = await _gitSyncService.pullRemoteVault();
+    if (!pullResult.success) {
+      _syncStatus = SyncStatus.failure(pullResult.message);
+      notifyListeners();
+      return;
+    }
+
+    var mergedData = currentData;
+    final remoteVaultFile = pullResult.remoteVaultFile;
+    if (remoteVaultFile != null) {
+      final remoteData = await _vaultService.readVaultFile(remoteVaultFile);
+      mergedData = VaultData.mergeByAppName(
+        local: currentData,
+        remote: remoteData,
+        deviceId: _vaultService.deviceId,
+      ).copyWith(
+        lastModifiedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+    }
+
+    await _vaultService.save(mergedData);
+    _vaultData = mergedData;
+
+    final pushResult = await _gitSyncService.pushLocalVault(
       localVaultFile: _vaultService.vaultFile,
     );
-    _syncStatus = result.success
-        ? SyncStatus.success('${result.message} ${DateTime.now().toLocal()}')
-        : SyncStatus.failure(result.message);
+    _syncStatus = pushResult.success
+        ? SyncStatus.success('${pushResult.message} ${DateTime.now().toLocal()}')
+        : SyncStatus.failure(pushResult.message);
     notifyListeners();
   }
 

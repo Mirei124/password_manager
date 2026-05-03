@@ -46,6 +46,9 @@ class GitSyncService implements BaseGitSyncService {
       _delegate.clearGeneratedKeysAndLocalRepos();
 
   @override
-  Future<SyncResult> sync({required File localVaultFile}) =>
-      _delegate.sync(localVaultFile: localVaultFile);
+  Future<SyncPullResult> pullRemoteVault() => _delegate.pullRemoteVault();
+
+  @override
+  Future<SyncResult> pushLocalVault({required File localVaultFile}) =>
+      _delegate.pushLocalVault(localVaultFile: localVaultFile);
 }

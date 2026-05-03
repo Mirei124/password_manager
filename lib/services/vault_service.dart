@@ -55,25 +55,17 @@ class VaultService {
   }
 
   Future<VaultData> unlock(String password) async {
-    final raw =
-        jsonDecode(await vaultFile.readAsString()) as Map<String, dynamic>;
-    if (raw['formatVersion'] != _formatVersion) {
-      throw const FormatException('Unsupported vault format');
-    }
-
-    final crypto = raw['crypto'] as Map<String, dynamic>;
-    final salt = base64Decode(crypto['salt'] as String);
-    final nonce = base64Decode(crypto['nonce'] as String);
-    final cipherText = base64Decode(crypto['cipherText'] as String);
-    final macBytes = base64Decode(crypto['mac'] as String);
-
-    final key = await _deriveKey(password, salt);
-    final secretBox = SecretBox(cipherText, nonce: nonce, mac: Mac(macBytes));
-    final plainBytes = await _aesGcm.decrypt(secretBox, secretKey: key);
-
-    final payload = jsonDecode(utf8.decode(plainBytes)) as Map<String, dynamic>;
+    final payload = await _readVaultPayload(vaultFile, password);
     masterPassword = password;
-    return VaultData.fromJson(payload);
+    return payload;
+  }
+
+  Future<VaultData> readVaultFile(File file) async {
+    final password = masterPassword;
+    if (password == null) {
+      throw StateError('Vault is locked');
+    }
+    return _readVaultPayload(file, password);
   }
 
   Future<void> save(VaultData data) async {
@@ -133,6 +125,25 @@ class VaultService {
 
   Future<SecretKey> _deriveKey(String password, List<int> salt) {
     return _pbkdf2.deriveKeyFromPassword(password: password, nonce: salt);
+  }
+
+  Future<VaultData> _readVaultPayload(File file, String password) async {
+    final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    if (raw['formatVersion'] != _formatVersion) {
+      throw const FormatException('Unsupported vault format');
+    }
+
+    final crypto = raw['crypto'] as Map<String, dynamic>;
+    final salt = base64Decode(crypto['salt'] as String);
+    final nonce = base64Decode(crypto['nonce'] as String);
+    final cipherText = base64Decode(crypto['cipherText'] as String);
+    final macBytes = base64Decode(crypto['mac'] as String);
+
+    final key = await _deriveKey(password, salt);
+    final secretBox = SecretBox(cipherText, nonce: nonce, mac: Mac(macBytes));
+    final plainBytes = await _aesGcm.decrypt(secretBox, secretKey: key);
+    final payload = jsonDecode(utf8.decode(plainBytes)) as Map<String, dynamic>;
+    return VaultData.fromJson(payload);
   }
 
   List<int> _randomBytes(int length) {

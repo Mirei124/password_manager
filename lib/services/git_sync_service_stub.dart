@@ -12,6 +12,20 @@ class SyncResult {
   final SyncFailureType failureType;
 }
 
+class SyncPullResult {
+  const SyncPullResult({
+    required this.success,
+    required this.message,
+    this.failureType = SyncFailureType.none,
+    this.remoteVaultFile,
+  });
+
+  final bool success;
+  final String message;
+  final SyncFailureType failureType;
+  final File? remoteVaultFile;
+}
+
 enum SyncFailureType {
   none,
   unsupportedPlatform,
@@ -54,7 +68,8 @@ abstract class BaseGitSyncService {
   Future<SyncEnvironment> checkRuntimeDependencies();
   Future<SshKeySetupResult?> prepareSshKeyForRepo(String repoAddress);
   Future<void> clearGeneratedKeysAndLocalRepos();
-  Future<SyncResult> sync({required File localVaultFile});
+  Future<SyncPullResult> pullRemoteVault();
+  Future<SyncResult> pushLocalVault({required File localVaultFile});
 }
 
 class GitSyncServiceImpl implements BaseGitSyncService {
@@ -100,7 +115,16 @@ class GitSyncServiceImpl implements BaseGitSyncService {
   }
 
   @override
-  Future<SyncResult> sync({required File localVaultFile}) async {
+  Future<SyncPullResult> pullRemoteVault() async {
+    return const SyncPullResult(
+      success: false,
+      message: '当前平台不支持 Git 同步',
+      failureType: SyncFailureType.unsupportedPlatform,
+    );
+  }
+
+  @override
+  Future<SyncResult> pushLocalVault({required File localVaultFile}) async {
     return const SyncResult(
       success: false,
       message: '当前平台不支持 Git 同步',

@@ -145,18 +145,16 @@ class GitSyncServiceImpl implements BaseGitSyncService {
   }
 
   @override
-  Future<SyncResult> sync({required File localVaultFile}) async {
+  Future<SyncPullResult> pullRemoteVault() async {
     final environment = await checkRuntimeDependencies();
     _debugLog('sync.start', {
       'platform': defaultTargetPlatform.name,
       'syncSupported': isSyncSupportedOnCurrentPlatform,
       'environmentReady': environment.ready,
       'environmentMessage': environment.message,
-      'localVaultFile': localVaultFile.path,
-      'localVaultExists': await localVaultFile.exists(),
     });
     if (!environment.ready) {
-      return SyncResult(
+      return SyncPullResult(
         success: false,
         message: environment.message,
         failureType: isSyncSupportedOnCurrentPlatform
@@ -168,7 +166,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     final remoteUrl = await getRemoteUrl();
     _debugLog('sync.remote_url', {'remoteUrl': remoteUrl ?? ''});
     if (remoteUrl == null || remoteUrl.isEmpty) {
-      return const SyncResult(
+      return const SyncPullResult(
         success: false,
         message: '未配置远端仓库地址',
         failureType: SyncFailureType.notConfigured,
@@ -221,7 +219,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
         _debugLog('sync.fast_forward.done', {'branchName': branchName});
       } on Git2DartError catch (error) {
         _debugLog('sync.fetch.error', {'error': error.toString()});
-        return SyncResult(
+        return SyncPullResult(
           success: false,
           message: '拉取失败: $error',
           failureType: _isAuthenticationError(error)
@@ -230,6 +228,65 @@ class GitSyncServiceImpl implements BaseGitSyncService {
         );
       }
 
+      final repoVault = File('${repo.workdir}/$_vaultRelativePath');
+      return SyncPullResult(
+        success: true,
+        message: await repoVault.exists() ? '拉取完成' : '远端仓库暂无密码库文件',
+        remoteVaultFile: await repoVault.exists() ? repoVault : null,
+      );
+    } on Git2DartError catch (error) {
+      _debugLog('sync.git_error', {'error': error.toString()});
+      return SyncPullResult(
+        success: false,
+        message: '同步失败: $error',
+        failureType: _isAuthenticationError(error)
+            ? SyncFailureType.authentication
+            : SyncFailureType.clone,
+      );
+    } catch (error) {
+      _debugLog('sync.unknown_error', {'error': error.toString()});
+      return SyncPullResult(
+        success: false,
+        message: '同步失败: $error',
+        failureType: SyncFailureType.unknown,
+      );
+    }
+  }
+
+  @override
+  Future<SyncResult> pushLocalVault({required File localVaultFile}) async {
+    final environment = await checkRuntimeDependencies();
+    _debugLog('sync.push_local.start', {
+      'platform': defaultTargetPlatform.name,
+      'environmentReady': environment.ready,
+      'environmentMessage': environment.message,
+      'localVaultFile': localVaultFile.path,
+      'localVaultExists': await localVaultFile.exists(),
+    });
+    if (!environment.ready) {
+      return SyncResult(
+        success: false,
+        message: environment.message,
+        failureType: isSyncSupportedOnCurrentPlatform
+            ? SyncFailureType.missingDependency
+            : SyncFailureType.unsupportedPlatform,
+      );
+    }
+
+    final remoteUrl = await getRemoteUrl();
+    if (remoteUrl == null || remoteUrl.isEmpty) {
+      return const SyncResult(
+        success: false,
+        message: '未配置远端仓库地址',
+        failureType: SyncFailureType.notConfigured,
+      );
+    }
+
+    try {
+      final repo = await _openOrCloneRepository(remoteUrl);
+      final remote = _ensureRemote(repo: repo, remoteUrl: remoteUrl);
+      final callbacks = await _buildCallbacksForUrl(remoteUrl);
+      final branchName = _currentBranchName(repo);
       final repoVault = File('${repo.workdir}/$_vaultRelativePath');
       await repoVault.parent.create(recursive: true);
       await repoVault.writeAsBytes(await localVaultFile.readAsBytes(), flush: true);

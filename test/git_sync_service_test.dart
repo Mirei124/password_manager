@@ -7,12 +7,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('sync fails when remote url is not configured', () async {
+  test('pullRemoteVault fails when remote url is not configured', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final service = GitSyncService();
-    final tempFile = await _createTempVault(<int>[1, 2, 3]);
 
-    final result = await service.sync(localVaultFile: tempFile);
+    final result = await service.pullRemoteVault();
 
     expect(result.success, false);
     expect(result.failureType, isNot(SyncFailureType.none));
@@ -79,11 +78,4 @@ Future<Directory> _createSandbox(String name) async {
   }
   await dir.create(recursive: true);
   return dir;
-}
-
-Future<File> _createTempVault(List<int> bytes) async {
-  final dir = await _createSandbox('pm_vault_file');
-  final file = File('${dir.path}/vault.enc');
-  await file.writeAsBytes(bytes, flush: true);
-  return file;
 }

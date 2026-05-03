@@ -32,4 +32,60 @@ void main() {
     expect(decoded.entries.single.appName, 'GitHub');
     expect(decoded.deviceId, 'device-1');
   });
+
+  test('mergeByAppName keeps the latest updated entry for the same app', () {
+    final local = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'local-1',
+          appName: 'GitHub',
+          username: 'alice-local',
+          password: 'local-pass',
+          note: 'local',
+          createdAt: '2026-05-03T10:00:00.000Z',
+          updatedAt: '2026-05-03T12:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T12:00:00.000Z',
+      deviceId: 'local-device',
+    );
+    final remote = VaultData(
+      version: 2,
+      entries: const [
+        PasswordEntry(
+          id: 'remote-1',
+          appName: 'GitHub',
+          username: 'alice-remote',
+          password: 'remote-pass',
+          note: 'remote',
+          createdAt: '2026-05-03T09:00:00.000Z',
+          updatedAt: '2026-05-03T11:00:00.000Z',
+        ),
+        PasswordEntry(
+          id: 'remote-2',
+          appName: 'Gmail',
+          username: 'bob',
+          password: 'gmail-pass',
+          note: '',
+          createdAt: '2026-05-03T08:00:00.000Z',
+          updatedAt: '2026-05-03T08:00:00.000Z',
+        ),
+      ],
+      lastModifiedAt: '2026-05-03T11:00:00.000Z',
+      deviceId: 'remote-device',
+    );
+
+    final merged = VaultData.mergeByAppName(
+      local: local,
+      remote: remote,
+      deviceId: 'merged-device',
+    );
+
+    expect(merged.entries.length, 2);
+    expect(merged.entries.first.appName, 'GitHub');
+    expect(merged.entries.first.username, 'alice-local');
+    expect(merged.entries.last.appName, 'Gmail');
+    expect(merged.deviceId, 'merged-device');
+  });
 }
