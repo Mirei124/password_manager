@@ -169,10 +169,16 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       final repo = await _openOrCloneRepository(remoteUrl);
       final remote = _ensureRemote(repo: repo, remoteUrl: remoteUrl);
       final callbacks = await _buildCallbacksForUrl(remoteUrl);
+      final branchName = _currentBranchName(repo);
 
       try {
         remote.fetch(callbacks: callbacks);
-        await _fastForwardToRemoteHead(repo, callbacks);
+        await _fastForwardToRemoteHead(
+          repo: repo,
+          remote: remote,
+          callbacks: callbacks,
+          branchName: branchName,
+        );
       } on Git2DartError catch (error) {
         return SyncResult(
           success: false,
@@ -193,7 +199,10 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       }
 
       try {
-        remote.push(callbacks: callbacks);
+        remote.push(
+          refspecs: ['refs/heads/$branchName:refs/heads/$branchName'],
+          callbacks: callbacks,
+        );
       } on Git2DartError catch (error) {
         return SyncResult(
           success: false,
@@ -254,16 +263,15 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     return Remote.lookup(repo: repo, name: _remoteName);
   }
 
-  Future<void> _fastForwardToRemoteHead(
-    Repository repo,
-    Callbacks callbacks,
-  ) async {
-    final refs = Remote.lookup(
-      repo: repo,
-      name: _remoteName,
-    ).ls(callbacks: callbacks);
+  Future<void> _fastForwardToRemoteHead({
+    required Repository repo,
+    required Remote remote,
+    required Callbacks callbacks,
+    required String branchName,
+  }) async {
+    final refs = remote.ls(callbacks: callbacks);
     final headRef = refs.cast<RemoteReference?>().firstWhere(
-      (ref) => ref?.name == 'HEAD' || ref?.name == 'refs/heads/main',
+      (ref) => ref?.name == 'HEAD' || ref?.name == 'refs/heads/$branchName',
       orElse: () => null,
     );
 
@@ -272,7 +280,8 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     }
 
     final remoteBranch = refs.firstWhere(
-      (ref) => ref.name == headRef.symRef || ref.name == 'refs/heads/main',
+      (ref) =>
+          ref.name == headRef.symRef || ref.name == 'refs/heads/$branchName',
       orElse: () => headRef,
     );
 
@@ -296,13 +305,54 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       name: 'Password Manager',
       email: 'password-manager@local',
     );
-    repo.createCommitOnHead(
-      [relativePath],
-      signature,
-      signature,
-      'sync vault ${DateTime.now().toUtc().toIso8601String()}',
-    );
+    final message = 'sync vault ${DateTime.now().toUtc().toIso8601String()}';
+    if (repo.isEmpty || repo.isBranchUnborn) {
+      _createInitialCommit(
+        repo: repo,
+        branchName: _currentBranchName(repo),
+        relativePath: relativePath,
+        author: signature,
+        committer: signature,
+        message: message,
+      );
+      return relativePath;
+    }
+
+    repo.createCommitOnHead([relativePath], signature, signature, message);
     return relativePath;
+  }
+
+  void _createInitialCommit({
+    required Repository repo,
+    required String branchName,
+    required String relativePath,
+    required git2dart.Signature author,
+    required git2dart.Signature committer,
+    required String message,
+  }) {
+    repo.index.clear();
+    repo.index.add(relativePath);
+    repo.index.write();
+    final treeOid = repo.index.writeTree();
+    final branchRef = 'refs/heads/$branchName';
+    repo.setHead(branchRef);
+    Commit.create(
+      repo: repo,
+      updateRef: 'HEAD',
+      author: author,
+      committer: committer,
+      message: message,
+      tree: Tree.lookup(repo: repo, oid: treeOid),
+      parents: const [],
+    );
+  }
+
+  String _currentBranchName(Repository repo) {
+    final headName = repo.head.name;
+    if (headName.startsWith('refs/heads/')) {
+      return headName.substring('refs/heads/'.length);
+    }
+    return 'main';
   }
 
   Future<Callbacks> _buildCallbacksForUrl(String url) async {
