@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -146,6 +147,14 @@ class GitSyncServiceImpl implements BaseGitSyncService {
   @override
   Future<SyncResult> sync({required File localVaultFile}) async {
     final environment = await checkRuntimeDependencies();
+    _debugLog('sync.start', {
+      'platform': defaultTargetPlatform.name,
+      'syncSupported': isSyncSupportedOnCurrentPlatform,
+      'environmentReady': environment.ready,
+      'environmentMessage': environment.message,
+      'localVaultFile': localVaultFile.path,
+      'localVaultExists': await localVaultFile.exists(),
+    });
     if (!environment.ready) {
       return SyncResult(
         success: false,
@@ -157,6 +166,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     }
 
     final remoteUrl = await getRemoteUrl();
+    _debugLog('sync.remote_url', {'remoteUrl': remoteUrl ?? ''});
     if (remoteUrl == null || remoteUrl.isEmpty) {
       return const SyncResult(
         success: false,
@@ -166,20 +176,51 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     }
 
     try {
+      final supportDir = await _appSupportDir();
+      final repoPath = _repoPathForRemote(remoteUrl, supportDir);
+      final keyDir = await _sshKeyDir();
+      final privateKeyPath = '${keyDir.path}/id_ed25519';
+      final publicKeyPath = '$privateKeyPath.pub';
+      _debugLog('sync.paths', {
+        'supportDir': supportDir.path,
+        'repoPath': repoPath,
+        'repoGitExists': await Directory('$repoPath/.git').exists(),
+        'sshKeyDir': keyDir.path,
+        'privateKeyPath': privateKeyPath,
+        'privateKeyExists': await File(privateKeyPath).exists(),
+        'publicKeyPath': publicKeyPath,
+        'publicKeyExists': await File(publicKeyPath).exists(),
+      });
+
       final repo = await _openOrCloneRepository(remoteUrl);
+      _debugLog('sync.repo_opened', {
+        'repoPath': repo.path,
+        'repoWorkdir': repo.workdir,
+        'repoIsEmpty': repo.isEmpty,
+        'repoIsBranchUnborn': repo.isBranchUnborn,
+      });
       final remote = _ensureRemote(repo: repo, remoteUrl: remoteUrl);
       final callbacks = await _buildCallbacksForUrl(remoteUrl);
       final branchName = _currentBranchName(repo);
+      _debugLog('sync.remote_ready', {
+        'remoteName': remote.name,
+        'remoteUrl': remote.url,
+        'branchName': branchName,
+      });
 
       try {
+        _debugLog('sync.fetch.begin', {'remoteName': remote.name});
         remote.fetch(callbacks: callbacks);
+        _debugLog('sync.fetch.done', {'remoteName': remote.name});
         await _fastForwardToRemoteHead(
           repo: repo,
           remote: remote,
           callbacks: callbacks,
           branchName: branchName,
         );
+        _debugLog('sync.fast_forward.done', {'branchName': branchName});
       } on Git2DartError catch (error) {
+        _debugLog('sync.fetch.error', {'error': error.toString()});
         return SyncResult(
           success: false,
           message: '拉取失败: $error',
@@ -192,18 +233,32 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       final repoVault = File('${repo.workdir}/$_vaultRelativePath');
       await repoVault.parent.create(recursive: true);
       await repoVault.writeAsBytes(await localVaultFile.readAsBytes(), flush: true);
+      _debugLog('sync.repo_vault_written', {
+        'repoVaultPath': repoVault.path,
+        'repoVaultExists': await repoVault.exists(),
+      });
 
       final commitResult = _commitVault(repo);
+      _debugLog('sync.commit.result', {
+        'commitResult': commitResult ?? '',
+        'repoHead': _safeHeadName(repo),
+      });
       if (commitResult == null) {
         return const SyncResult(success: true, message: '没有需要同步的本地改动');
       }
 
       try {
+        _debugLog('sync.push.begin', {
+          'branchName': branchName,
+          'refspec': 'refs/heads/$branchName:refs/heads/$branchName',
+        });
         remote.push(
           refspecs: ['refs/heads/$branchName:refs/heads/$branchName'],
           callbacks: callbacks,
         );
+        _debugLog('sync.push.done', {'branchName': branchName});
       } on Git2DartError catch (error) {
+        _debugLog('sync.push.error', {'error': error.toString()});
         return SyncResult(
           success: false,
           message: '推送失败: $error',
@@ -215,6 +270,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
 
       return const SyncResult(success: true, message: '同步完成');
     } on Git2DartError catch (error) {
+      _debugLog('sync.git_error', {'error': error.toString()});
       return SyncResult(
         success: false,
         message: '同步失败: $error',
@@ -223,6 +279,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
             : SyncFailureType.clone,
       );
     } catch (error) {
+      _debugLog('sync.unknown_error', {'error': error.toString()});
       return SyncResult(
         success: false,
         message: '同步失败: $error',
@@ -236,18 +293,24 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     final repoRoot = Directory('${supportDir.path}/sync_repos');
     await repoRoot.create(recursive: true);
 
-    final key = base64Url.encode(utf8.encode(remoteUrl)).replaceAll('=', '');
-    final repoPath = '${repoRoot.path}/$key';
+    final repoPath = _repoPathForRemote(remoteUrl, supportDir);
     final repoDir = Directory(repoPath);
 
     if (await Directory('$repoPath/.git').exists()) {
+      _debugLog('sync.repo.reuse', {'repoPath': repoPath});
       return Repository.open(repoPath);
     }
 
     if (await repoDir.exists()) {
+      _debugLog('sync.repo.delete_stale', {'repoPath': repoPath});
       await repoDir.delete(recursive: true);
     }
 
+    _debugLog('sync.repo.clone.begin', {
+      'repoPath': repoPath,
+      'remoteUrl': remoteUrl,
+    });
+    await repoDir.create(recursive: true);
     return Repository.clone(
       url: remoteUrl,
       localPath: repoPath,
@@ -369,6 +432,14 @@ class GitSyncServiceImpl implements BaseGitSyncService {
     final publicKey = await File(publicKeyPath).readAsString();
     final privateKey = await File(prepared.privateKeyPath).readAsString();
     final username = _sshUsernameFromUrl(url);
+    _debugLog('sync.ssh_callbacks', {
+      'url': url,
+      'username': username,
+      'privateKeyPath': prepared.privateKeyPath,
+      'publicKeyPath': publicKeyPath,
+      'publicKeyLength': publicKey.length,
+      'privateKeyLength': privateKey.length,
+    });
 
     return Callbacks(
       credentials: KeypairFromMemory(
@@ -377,6 +448,30 @@ class GitSyncServiceImpl implements BaseGitSyncService {
         privateKey: privateKey,
         passPhrase: '',
       ),
+      sidebandProgress: (message, len, payload) {
+        _debugLog('sync.sideband', {'message': message.trim(), 'len': len});
+      },
+      transferProgress: (stats) {
+        _debugLog('sync.transfer', {
+          'receivedObjects': stats.receivedObjects,
+          'indexedObjects': stats.indexedObjects,
+          'totalObjects': stats.totalObjects,
+          'receivedBytes': stats.receivedBytes,
+        });
+      },
+      updateTips: (refname, old, newOne) {
+        _debugLog('sync.update_tips', {
+          'refname': refname,
+          'old': old.toString(),
+          'new': newOne.toString(),
+        });
+      },
+      pushUpdateReference: (refname, message) {
+        _debugLog('sync.push_update', {
+          'refname': refname,
+          'message': message,
+        });
+      },
     );
   }
 
@@ -449,6 +544,29 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       await _storageRootOverride.create(recursive: true);
       return _storageRootOverride;
     }
+    if (Platform.isAndroid) {
+      return getApplicationDocumentsDirectory();
+    }
     return getApplicationSupportDirectory();
+  }
+
+  String _repoPathForRemote(String remoteUrl, Directory supportDir) {
+    final key = base64Url.encode(utf8.encode(remoteUrl)).replaceAll('=', '');
+    return '${supportDir.path}/sync_repos/$key';
+  }
+
+  String _safeHeadName(Repository repo) {
+    try {
+      return repo.head.name;
+    } catch (_) {
+      return '<unavailable>';
+    }
+  }
+
+  void _debugLog(String event, Map<String, Object?> fields) {
+    final body = fields.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join(', ');
+    developer.log(body, name: 'GitSyncService', error: event);
   }
 }

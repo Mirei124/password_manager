@@ -1,3 +1,5 @@
+// ignore_for_file: avoid_positional_boolean_parameters
+
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart' show Arena, calloc;
@@ -154,6 +156,29 @@ class RemoteCallbacks {
   /// Handles various authentication methods like username/password and SSH keys.
   static Credentials? credentials;
 
+  /// Callback for validating certificates or SSH host keys.
+  static int Function(Object cert, bool valid, String host)? certificateCheck;
+
+  static int certificateCheckCb(
+    Pointer<git_cert> cert,
+    int valid,
+    Pointer<Char> host,
+    Pointer<Void> payload,
+  ) {
+    final callback = certificateCheck;
+    if (callback == null) {
+      return 0;
+    }
+
+    final certificate =
+        cert.ref.cert_type == git_cert_t.GIT_CERT_HOSTKEY_LIBSSH2
+            ? cert.cast<git_cert_hostkey>().ref
+            : cert.ref;
+    final hostValue =
+        host == nullptr || host.value == 0 ? '' : host.toDartString();
+    return callback(certificate, valid == 1, hostValue);
+  }
+
   /// Native callback for credential acquisition during remote operations.
   /// Called when the remote host requires authentication.
   static int credentialsCb(
@@ -260,6 +285,12 @@ class RemoteCallbacks {
       );
     }
 
+    certificateCheck = callbacks.certificateCheck;
+    callbacksOptions.certificate_check = Pointer.fromFunction(
+      certificateCheckCb,
+      except,
+    );
+
     if (callbacks.credentials != null) {
       credentials = callbacks.credentials;
       final withUser = calloc<Int8>()..value = 1;
@@ -281,5 +312,6 @@ class RemoteCallbacks {
     remoteCbData = null;
     repositoryCbData = null;
     credentials = null;
+    certificateCheck = null;
   }
 }

@@ -21,6 +21,7 @@ class Callbacks {
   /// * [pushUpdateReference] - Push operation status updates
   const Callbacks({
     this.credentials,
+    this.certificateCheck,
     this.transferProgress,
     this.sidebandProgress,
     this.updateTips,
@@ -35,6 +36,13 @@ class Callbacks {
   /// * [KeypairFromAgent] - SSH agent-based authentication
   /// * [KeypairFromMemory] - In-memory SSH key pair authentication
   final Credentials? credentials;
+
+  /// Callback for validating remote certificates or SSH host keys.
+  ///
+  /// Return `0` to accept the certificate / host key, a negative value to
+  /// reject it, or a positive value to defer to libgit2's default decision.
+  // ignore: avoid_positional_boolean_parameters
+  final int Function(Object cert, bool valid, String host)? certificateCheck;
 
   /// Callback for tracking data transfer progress.
   ///
