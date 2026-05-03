@@ -142,17 +142,7 @@ class _HomePageState extends State<HomePage> {
                         FilledButton.tonalIcon(
                           onPressed: syncDisabled
                               ? null
-                              : () async {
-                                  await widget.onSync();
-                                  if (!context.mounted) {
-                                    return;
-                                  }
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(widget.syncStatus.message),
-                                    ),
-                                  );
-                                },
+                              : () => widget.onSync(),
                           icon: const Icon(Icons.sync),
                           label: Text(
                             widget.syncEnvironment.ready
