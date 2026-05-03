@@ -180,7 +180,7 @@ class AppController extends ChangeNotifier {
     final remoteVaultFile = pullResult.remoteVaultFile;
     if (remoteVaultFile != null) {
       final remoteData = await _vaultService.readVaultFile(remoteVaultFile);
-      mergedData = VaultData.mergeByAppName(
+      mergedData = VaultData.mergeByIdentity(
         local: currentData,
         remote: remoteData,
         deviceId: _vaultService.deviceId,

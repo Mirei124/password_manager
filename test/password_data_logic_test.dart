@@ -33,7 +33,7 @@ void main() {
     expect(decoded.deviceId, 'device-1');
   });
 
-  test('mergeByAppName keeps the latest updated entry for the same app', () {
+  test('mergeByIdentity keeps distinct accounts in the same app', () {
     final local = VaultData(
       version: 2,
       entries: const [
@@ -64,6 +64,15 @@ void main() {
         ),
         PasswordEntry(
           id: 'remote-2',
+          appName: 'GitHub',
+          username: 'bob',
+          password: 'github-bob-pass',
+          note: '',
+          createdAt: '2026-05-03T08:30:00.000Z',
+          updatedAt: '2026-05-03T08:30:00.000Z',
+        ),
+        PasswordEntry(
+          id: 'remote-3',
           appName: 'Gmail',
           username: 'bob',
           password: 'gmail-pass',
@@ -76,15 +85,21 @@ void main() {
       deviceId: 'remote-device',
     );
 
-    final merged = VaultData.mergeByAppName(
+    final merged = VaultData.mergeByIdentity(
       local: local,
       remote: remote,
       deviceId: 'merged-device',
     );
 
-    expect(merged.entries.length, 2);
+    expect(merged.entries.length, 4);
     expect(merged.entries.first.appName, 'GitHub');
     expect(merged.entries.first.username, 'alice-local');
+    expect(
+      merged.entries.any(
+        (entry) => entry.appName == 'GitHub' && entry.username == 'bob',
+      ),
+      true,
+    );
     expect(merged.entries.last.appName, 'Gmail');
     expect(merged.deviceId, 'merged-device');
   });

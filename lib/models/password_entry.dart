@@ -68,4 +68,8 @@ class PasswordEntry {
       updatedAt: json['updatedAt'] as String,
     );
   }
+
+  String mergeKey() {
+    return '${appName.trim().toLowerCase()}\n${username.trim().toLowerCase()}';
+  }
 }
