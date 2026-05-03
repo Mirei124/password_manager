@@ -20,13 +20,20 @@ class AppController extends ChangeNotifier {
   AppStage _stage = AppStage.loading;
   VaultData? _vaultData;
   SyncStatus _syncStatus = SyncStatus.idle();
+  SyncEnvironment _syncEnvironment = const SyncEnvironment(
+    ready: false,
+    message: '同步环境未检查',
+  );
   String? _remoteUrl;
   bool _busy = false;
 
   AppStage get stage => _stage;
   bool get busy => _busy;
   SyncStatus get syncStatus => _syncStatus;
+  SyncEnvironment get syncEnvironment => _syncEnvironment;
   String get remoteUrl => _remoteUrl ?? '';
+  bool get isSyncSupportedOnCurrentPlatform =>
+      _gitSyncService.isSyncSupportedOnCurrentPlatform;
   bool get hasUnlockedVault =>
       _vaultService.masterPassword != null && _vaultData != null;
   List<PasswordEntry> get entries {
@@ -41,10 +48,20 @@ class AppController extends ChangeNotifier {
 
   Future<void> initialize() async {
     _setBusy(true);
-    await _vaultService.init();
-    _remoteUrl = await _gitSyncService.getRemoteUrl();
-    final exists = await _vaultService.vaultExists();
-    _stage = exists ? AppStage.locked : AppStage.setup;
+    try {
+      await _vaultService.init();
+      _remoteUrl = await _gitSyncService.getRemoteUrl();
+      _syncEnvironment = await _gitSyncService.checkRuntimeDependencies();
+      final exists = await _vaultService.vaultExists();
+      _stage = exists ? AppStage.locked : AppStage.setup;
+    } catch (error) {
+      _syncStatus = SyncStatus.failure('启动失败: $error');
+      _syncEnvironment = const SyncEnvironment(
+        ready: false,
+        message: '同步环境初始化失败',
+      );
+      _stage = AppStage.setup;
+    }
     _setBusy(false, notify: true);
   }
 
@@ -142,6 +159,13 @@ class AppController extends ChangeNotifier {
 
   Future<void> sync() async {
     final currentData = _requireVaultData();
+    _syncEnvironment = await _gitSyncService.checkRuntimeDependencies();
+    if (!_syncEnvironment.ready) {
+      _syncStatus = SyncStatus.failure(_syncEnvironment.message);
+      notifyListeners();
+      return;
+    }
+
     _syncStatus = SyncStatus.inProgress();
     notifyListeners();
     await _vaultService.save(currentData);
@@ -169,6 +193,7 @@ class AppController extends ChangeNotifier {
     _vaultData = null;
     _remoteUrl = null;
     _syncStatus = SyncStatus.idle();
+    _syncEnvironment = await _gitSyncService.checkRuntimeDependencies();
     _stage = AppStage.setup;
     _setBusy(false, notify: true);
   }

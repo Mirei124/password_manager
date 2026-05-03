@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'git_sync_service_stub.dart';
 
-class GitSyncServiceImpl implements GitSyncService {
+class GitSyncServiceImpl implements BaseGitSyncService {
   GitSyncServiceImpl({Directory? storageRootOverride})
     : _storageRootOverride = storageRootOverride;
 

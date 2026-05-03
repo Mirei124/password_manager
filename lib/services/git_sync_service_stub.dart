@@ -44,9 +44,7 @@ class SshKeySetupResult {
   final bool generatedNow;
 }
 
-abstract class GitSyncService {
-  factory GitSyncService({Directory? storageRootOverride}) = GitSyncServiceImpl;
-
+abstract class BaseGitSyncService {
   Future<String?> getRemoteUrl();
   Future<void> setRemoteUrl(String value);
   Future<void> clearRemoteUrl();
@@ -59,11 +57,7 @@ abstract class GitSyncService {
   Future<SyncResult> sync({required File localVaultFile});
 }
 
-GitSyncService createGitSyncService({Directory? storageRootOverride}) {
-  return GitSyncServiceImpl(storageRootOverride: storageRootOverride);
-}
-
-class GitSyncServiceImpl implements GitSyncService {
+class GitSyncServiceImpl implements BaseGitSyncService {
   GitSyncServiceImpl({Directory? storageRootOverride});
 
   @override
