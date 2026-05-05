@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'controllers/app_controller.dart';
@@ -20,16 +22,23 @@ class AppRoot extends StatefulWidget {
 
 class _AppRootState extends State<AppRoot> {
   late final AppController _controller;
+  late final _LifecycleObserver _lifecycleObserver;
 
   @override
   void initState() {
     super.initState();
     _controller = widget.controller ?? AppController();
-    _controller.initialize();
+    _lifecycleObserver = _LifecycleObserver(
+      onPaused: () => unawaited(_controller.recordBackgroundedAt()),
+      onResumed: () => unawaited(_controller.applyAutoLockIfNeeded()),
+    );
+    WidgetsBinding.instance.addObserver(_lifecycleObserver);
+    unawaited(_initializeController());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_lifecycleObserver);
     if (widget.controller == null) {
       _controller.dispose();
     }
@@ -126,10 +135,38 @@ class _AppRootState extends State<AppRoot> {
           onSaveRemoteUrl: _controller.saveRemoteUrl,
           onPrepareSshKey: _controller.prepareSshPublicKey,
           onChangeMasterPassword: _controller.changeMasterPassword,
+          autoLockTimeoutMinutes: _controller.autoLockTimeoutMinutes,
+          onUpdateAutoLockTimeout: _controller.updateAutoLockTimeoutMinutes,
           onLock: _controller.lock,
           onResetAllData: _controller.resetAllData,
         ),
       ),
     );
+  }
+
+  Future<void> _initializeController() async {
+    await _controller.initialize();
+    await _controller.applyAutoLockIfNeeded();
+  }
+}
+
+class _LifecycleObserver extends WidgetsBindingObserver {
+  _LifecycleObserver({required this.onPaused, required this.onResumed});
+
+  final VoidCallback onPaused;
+  final VoidCallback onResumed;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+        onPaused();
+      case AppLifecycleState.resumed:
+        onResumed();
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.inactive:
+        return;
+    }
   }
 }

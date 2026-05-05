@@ -15,6 +15,8 @@ class SettingsPage extends StatefulWidget {
     required this.onSaveRemoteUrl,
     required this.onPrepareSshKey,
     required this.onChangeMasterPassword,
+    required this.autoLockTimeoutMinutes,
+    required this.onUpdateAutoLockTimeout,
     required this.onLock,
     required this.onResetAllData,
   });
@@ -27,6 +29,8 @@ class SettingsPage extends StatefulWidget {
   final Future<void> Function(String value) onSaveRemoteUrl;
   final Future<String?> Function(String value) onPrepareSshKey;
   final Future<void> Function(String value) onChangeMasterPassword;
+  final int? autoLockTimeoutMinutes;
+  final Future<void> Function(int? minutes) onUpdateAutoLockTimeout;
   final VoidCallback onLock;
   final Future<void> Function() onResetAllData;
 
@@ -41,6 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _savingRemote = false;
   bool _updatingPassword = false;
   bool _preparingSsh = false;
+  bool _updatingAutoLock = false;
 
   @override
   void initState() {
@@ -138,7 +143,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonal(
-                    onPressed: !syncConfigEnabled || _savingRemote || widget.busy
+                    onPressed:
+                        !syncConfigEnabled || _savingRemote || widget.busy
                         ? null
                         : () async {
                             setState(() {
@@ -234,6 +240,58 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                 child: Text(_preparingSsh ? '准备中...' : '生成或查看 SSH 公钥'),
               ),
+            ),
+          ),
+          _Section(
+            title: '自动锁定',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<int?>(
+                  value: widget.autoLockTimeoutMinutes,
+                  decoration: const InputDecoration(labelText: '切到后台后锁定'),
+                  onChanged: _updatingAutoLock || widget.busy
+                      ? null
+                      : (value) async {
+                          setState(() {
+                            _updatingAutoLock = true;
+                          });
+                          try {
+                            await widget.onUpdateAutoLockTimeout(value);
+                            if (!context.mounted) {
+                              return;
+                            }
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('自动锁定设置已保存')),
+                            );
+                          } catch (error) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(
+                                context,
+                              ).showSnackBar(SnackBar(content: Text('$error')));
+                            }
+                          } finally {
+                            if (mounted) {
+                              setState(() {
+                                _updatingAutoLock = false;
+                              });
+                            }
+                          }
+                        },
+                  items: const [
+                    DropdownMenuItem<int?>(value: null, child: Text('关闭')),
+                    DropdownMenuItem<int?>(value: 1, child: Text('1 分钟')),
+                    DropdownMenuItem<int?>(value: 5, child: Text('5 分钟')),
+                    DropdownMenuItem<int?>(value: 15, child: Text('15 分钟')),
+                    DropdownMenuItem<int?>(value: 30, child: Text('30 分钟')),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '应用回到前台时根据后台停留时长判断是否需要锁定。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
           _Section(
