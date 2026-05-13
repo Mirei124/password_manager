@@ -129,8 +129,6 @@ class _HomePageState extends State<HomePage> {
                                 widget.syncEnvironment.ready
                                     ? widget.syncStatus.message
                                     : widget.syncEnvironment.message,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: statusColor,
                                   fontWeight: FontWeight.w600,

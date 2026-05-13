@@ -32,10 +32,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
   @override
   Future<SyncEnvironment> checkRuntimeDependencies() async {
     if (!isSyncSupportedOnCurrentPlatform) {
-      return const SyncEnvironment(
-        ready: false,
-        message: '当前平台不支持 Git 同步',
-      );
+      return const SyncEnvironment(ready: false, message: '当前平台不支持 Git 同步');
     }
 
     try {
@@ -49,10 +46,7 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       }
       return const SyncEnvironment(ready: true, message: 'Git 同步环境就绪');
     } catch (error) {
-      return SyncEnvironment(
-        ready: false,
-        message: 'Git 运行时不可用: $error',
-      );
+      return SyncEnvironment(ready: false, message: 'Git 运行时不可用: $error');
     }
   }
 
@@ -289,7 +283,10 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       final branchName = _currentBranchName(repo);
       final repoVault = File('${repo.workdir}/$_vaultRelativePath');
       await repoVault.parent.create(recursive: true);
-      await repoVault.writeAsBytes(await localVaultFile.readAsBytes(), flush: true);
+      await repoVault.writeAsBytes(
+        await localVaultFile.readAsBytes(),
+        flush: true,
+      );
       _debugLog('sync.repo_vault_written', {
         'repoVaultPath': repoVault.path,
         'repoVaultExists': await repoVault.exists(),
@@ -405,7 +402,8 @@ class GitSyncServiceImpl implements BaseGitSyncService {
       orElse: () => headRef,
     );
 
-    final localTrackingRef = 'refs/remotes/$_remoteName/${_branchNameFromRef(remoteBranch.name)}';
+    final localTrackingRef =
+        'refs/remotes/$_remoteName/${_branchNameFromRef(remoteBranch.name)}';
     if (!repo.references.contains(localTrackingRef)) {
       return;
     }
@@ -505,30 +503,6 @@ class GitSyncServiceImpl implements BaseGitSyncService {
         privateKey: privateKey,
         passPhrase: '',
       ),
-      sidebandProgress: (message, len, payload) {
-        _debugLog('sync.sideband', {'message': message.trim(), 'len': len});
-      },
-      transferProgress: (stats) {
-        _debugLog('sync.transfer', {
-          'receivedObjects': stats.receivedObjects,
-          'indexedObjects': stats.indexedObjects,
-          'totalObjects': stats.totalObjects,
-          'receivedBytes': stats.receivedBytes,
-        });
-      },
-      updateTips: (refname, old, newOne) {
-        _debugLog('sync.update_tips', {
-          'refname': refname,
-          'old': old.toString(),
-          'new': newOne.toString(),
-        });
-      },
-      pushUpdateReference: (refname, message) {
-        _debugLog('sync.push_update', {
-          'refname': refname,
-          'message': message,
-        });
-      },
     );
   }
 
